@@ -1,0 +1,182 @@
+{
+  "BG": {
+    "country_name": "Bulgaria",
+    "macro_region": "eastern",
+    "macro_region_fc": 0,
+    "cnt_fc": 0
+  },
+  "HU": {
+    "country_name": "Hungary",
+    "macro_region": "eastern",
+    "macro_region_fc": 0,
+    "cnt_fc": 1
+  },
+  "PL": {
+    "country_name": "Poland",
+    "macro_region": "eastern",
+    "macro_region_fc": 0,
+    "cnt_fc": 2
+  },
+  "SK": {
+    "country_name": "Slovakia",
+    "macro_region": "eastern",
+    "macro_region_fc": 0,
+    "cnt_fc": 3
+  },
+  "UA": {
+    "country_name": "Ukraine",
+    "macro_region": "eastern",
+    "macro_region_fc": 0,
+    "cnt_fc": 4
+  },
+  "AT": {
+    "country_name": "Austria",
+    "macro_region": "western",
+    "macro_region_fc": 1,
+    "cnt_fc": 100
+  },
+  "BE": {
+    "country_name": "Belgium",
+    "macro_region": "western",
+    "macro_region_fc": 1,
+    "cnt_fc": 101
+  },
+  "CH": {
+    "country_name": "Switzerland",
+    "macro_region": "western",
+    "macro_region_fc": 1,
+    "cnt_fc": 102
+  },
+  "DE": {
+    "country_name": "Germany",
+    "macro_region": "western",
+    "macro_region_fc": 1,
+    "cnt_fc": 103
+  },
+  "FR": {
+    "country_name": "France",
+    "macro_region": "western",
+    "macro_region_fc": 1,
+    "cnt_fc": 104
+  },
+  "GB": {
+    "country_name": "United Kingdom",
+    "macro_region": "western",
+    "macro_region_fc": 1,
+    "cnt_fc": 105
+  },
+  "IE": {
+    "country_name": "Ireland",
+    "macro_region": "western",
+    "macro_region_fc": 1,
+    "cnt_fc": 106
+  },
+  "NL": {
+    "country_name": "Netherlands",
+    "macro_region": "western",
+    "macro_region_fc": 1,
+    "cnt_fc": 107
+  },
+  "EE": {
+    "country_name": "Estonia",
+    "macro_region": "northern",
+    "macro_region_fc": 2,
+    "cnt_fc": 200
+  },
+  "FI": {
+    "country_name": "Finland",
+    "macro_region": "northern",
+    "macro_region_fc": 2,
+    "cnt_fc": 201
+  },
+  "IS": {
+    "country_name": "Iceland",
+    "macro_region": "northern",
+    "macro_region_fc": 2,
+    "cnt_fc": 202
+  },
+  "LT": {
+    "country_name": "Lithuania",
+    "macro_region": "northern",
+    "macro_region_fc": 2,
+    "cnt_fc": 203
+  },
+  "LV": {
+    "country_name": "Latvia",
+    "macro_region": "northern",
+    "macro_region_fc": 2,
+    "cnt_fc": 204
+  },
+  "NO": {
+    "country_name": "Norway",
+    "macro_region": "northern",
+    "macro_region_fc": 2,
+    "cnt_fc": 205
+  },
+  "SE": {
+    "country_name": "Sweden",
+    "macro_region": "northern",
+    "macro_region_fc": 2,
+    "cnt_fc": 206
+  },
+  "CY": {
+    "country_name": "Cyprus",
+    "macro_region": "southern",
+    "macro_region_fc": 3,
+    "cnt_fc": 300
+  },
+  "ES": {
+    "country_name": "Spain",
+    "macro_region": "southern",
+    "macro_region_fc": 3,
+    "cnt_fc": 301
+  },
+  "GR": {
+    "country_name": "Greece",
+    "macro_region": "southern",
+    "macro_region_fc": 3,
+    "cnt_fc": 302
+  },
+  "HR": {
+    "country_name": "Croatia",
+    "macro_region": "southern",
+    "macro_region_fc": 3,
+    "cnt_fc": 303
+  },
+  "IL": {
+    "country_name": "Israel",
+    "macro_region": "southern",
+    "macro_region_fc": 3,
+    "cnt_fc": 304
+  },
+  "IT": {
+    "country_name": "Italy",
+    "macro_region": "southern",
+    "macro_region_fc": 3,
+    "cnt_fc": 305
+  },
+  "ME": {
+    "country_name": "Montenegro",
+    "macro_region": "southern",
+    "macro_region_fc": 3,
+    "cnt_fc": 306
+  },
+  "PT": {
+    "country_name": "Portugal",
+    "macro_region": "southern",
+    "macro_region_fc": 3,
+    "cnt_fc": 307
+  },
+  "RS": {
+    "country_name": "Serbia",
+    "macro_region": "southern",
+    "macro_region_fc": 3,
+    "cnt_fc": 308
+  },
+  "SI": {
+    "country_name": "Slovenia",
+    "macro_region": "southern",
+    "macro_region_fc": 3,
+    "cnt_fc": 309
+  }
+}
