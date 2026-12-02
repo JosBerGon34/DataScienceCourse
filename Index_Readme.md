@@ -70,6 +70,7 @@ The dataset is constructed and audited across six cumulative layers before and d
 - **3.0 — Cross-Level Visual & Statistical EDA:** Analyze target and predictor distributions across macro-regions (`L2`), economic tiers (`L3`), and `_comp` / `_triv` groups (`L4`), applying temporary macro-balancing exclusively for unbiased visualization.
     
 - **3.1 — Fold-Safe Imputation & Bitmask Audit Trail:** Implement country-stratified hot-deck / MICE imputation for residual missingness and structural encoding of `6/66` routing codes, tracking all row-level transformations via cumulative `audit_flag` bitmasking and serializing statistical profiles via `joblib`.
+- **3.2 — Optional 3.2: Elaborate a time series for EDA visualization.
     
 
 #### **STEP 4 (Notebooks `4.0` – `4.1` | `src/steps/s4_*.py`): Non-Linear Feature Engineering (`_comp` & `_triv` Pipeline)**
