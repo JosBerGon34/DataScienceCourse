@@ -145,6 +145,32 @@ def api_page3_multivariate():
 # ==============================================================================
 # PAGE 4: TIME SERIES (ESS1–ESS11) AND MACRO SARIMAX SIMULATOR
 # ==============================================================================
+ADVERSE_EXOG_COLS = ["inflation", "unemploy", "govdebt", "ginicoef"]
+
+
+def _orient_exog_for_sarimax(df_exog: pd.DataFrame, exog_cols: list[str], bundle: dict) -> pd.DataFrame:
+    out = df_exog[exog_cols].copy().astype("float64")
+    if bool(bundle.get("negative_adverse_exog", True)):
+        adverse = set(bundle.get("adverse_exog_cols") or ADVERSE_EXOG_COLS)
+        for col in exog_cols:
+            if col in adverse and col in out.columns:
+                out[col] = -out[col]
+    return out
+
+
+def _quarter_labels(idx: pd.Index, fallback_len: int) -> list[str]:
+    if hasattr(idx, "to_period"):
+        try:
+            periods = idx.to_period("Q")
+            return [f"{p.year}Q{p.quarter}" for p in periods]
+        except Exception:
+            pass
+    try:
+        dt_idx = pd.to_datetime(idx)
+        return [f"{p.year}Q{p.quarter}" for p in dt_idx.to_period("Q")]
+    except Exception:
+        return [str(2021 + i // 4) + f"Q{(i % 4) + 1}" for i in range(fallback_len)]
+        
 @app.get("/api/page4/timeseries")
 def api_page4_timeseries():
     return jsonify(REGISTRY.get_timeseries_payload())
@@ -177,28 +203,29 @@ def api_page4_sarimax_simulate():
 
         for col in exog_cols:
             if col in shocks and col in val_df.columns:
-                val_df[col] = pd.to_numeric(val_df[col], errors="coerce") + float(shocks[col])
+                val_df[col] = pd.to_numeric(val_df[col], errors="coerce") + float(shocks[col] or 0.0)
 
-        exog_input = scaler.transform(val_df[exog_cols]) if scaler is not None else val_df[exog_cols].to_numpy()
+        exog_oriented = _orient_exog_for_sarimax(val_df, exog_cols, bundle)
+        exog_input = scaler.transform(exog_oriented) if scaler is not None else exog_oriented.to_numpy()
+
         fc = res_fit.get_forecast(steps=len(val_df), exog=exog_input)
-        mean_fc = np.asarray(fc.predicted_mean, dtype=float)
+        mean_fc = np.clip(np.asarray(fc.predicted_mean, dtype=float), 0.0, 10.0)
         ci = np.asarray(fc.conf_int(), dtype=float)
+        ci_low = np.clip(ci[:, 0], 0.0, 10.0)
+        ci_high = np.clip(ci[:, 1], 0.0, 10.0)
 
-        if "year" in val_df.columns:
-            years = val_df["year"].tolist()
-        elif hasattr(val_df.index, "year"):
-            years = val_df.index.year.tolist()
-        else:
-            years = list(range(2021, 2021 + len(val_df)))
+        periods = _quarter_labels(val_df.index, len(val_df))
+        years = val_df.index.year.tolist() if hasattr(val_df.index, "year") else list(range(2021, 2021 + len(val_df)))
 
         return jsonify({
             "cntry": cntry,
             "target": target,
             "available_countries": available,
             "years": years,
+            "periods": periods,
             "forecast_mean": np.round(mean_fc, 3).tolist(),
-            "ci_lower": np.round(ci[:, 0], 3).tolist(),
-            "ci_upper": np.round(ci[:, 1], 3).tolist(),
+            "ci_lower": np.round(ci_low, 3).tolist(),
+            "ci_upper": np.round(ci_high, 3).tolist(),
         })
 
     flat_key = f"{cntry}_{target}"
@@ -211,21 +238,27 @@ def api_page4_sarimax_simulate():
 
         for col in e_cols:
             if col in shocks and col in base_future_exog.columns:
-                base_future_exog[col] = base_future_exog[col] + float(shocks[col])
+                base_future_exog[col] = pd.to_numeric(base_future_exog[col], errors="coerce") + float(shocks[col] or 0.0)
 
-        exog_scaled = scaler.transform(base_future_exog[e_cols])
+        exog_oriented = _orient_exog_for_sarimax(base_future_exog, e_cols, bundle)
+        exog_scaled = scaler.transform(exog_oriented)
         fc = res_fit.get_forecast(steps=len(base_future_exog), exog=exog_scaled)
-        mean_fc = np.asarray(fc.predicted_mean, dtype=float)
+        mean_fc = np.clip(np.asarray(fc.predicted_mean, dtype=float), 0.0, 10.0)
         ci = np.asarray(fc.conf_int(), dtype=float)
+        ci_low = np.clip(ci[:, 0], 0.0, 10.0)
+        ci_high = np.clip(ci[:, 1], 0.0, 10.0)
+
+        periods = _quarter_labels(base_future_exog.index, len(base_future_exog))
 
         return jsonify({
             "cntry": cntry,
             "target": target,
             "available_countries": available,
             "years": entry.get("val_years", [2023]),
+            "periods": periods,
             "forecast_mean": np.round(mean_fc, 3).tolist(),
-            "ci_lower": np.round(ci[:, 0], 3).tolist(),
-            "ci_upper": np.round(ci[:, 1], 3).tolist(),
+            "ci_lower": np.round(ci_low, 3).tolist(),
+            "ci_upper": np.round(ci_high, 3).tolist(),
         })
 
     return jsonify({

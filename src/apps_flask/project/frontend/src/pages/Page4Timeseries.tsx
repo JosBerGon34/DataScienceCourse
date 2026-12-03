@@ -70,15 +70,15 @@ function SarimaxSimulator() {
       setRunning(false);
     }
   }
-
+  const labels = result?.periods?.length ? result.periods : result?.years ?? [];
   const chartData = result
-    ? result.years.map((y, i) => ({
-        year: String(y),
-        forecast: result.forecast_mean[i],
-        lower: result.ci_lower[i],
-        upper: result.ci_upper[i],
-      }))
-    : [];
+  ? labels.map((lbl, i) => ({
+      year: String(lbl),
+      forecast: result.forecast_mean[i],
+      lower: result.ci_lower[i],
+      upper: result.ci_upper[i],
+    }))
+  : [];
 
   return (
     <Card
