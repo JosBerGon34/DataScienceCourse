@@ -1,0 +1,289 @@
+# C) app.py (REST endpoints for the 6 pages + Live Prediction)
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+from flask import Flask, jsonify, request, send_file
+from flask_cors import CORS
+
+from services.artifacts import CM_IMG_PATH, REGISTRY
+from services.duck_queries import (
+    BAND_LABELS,
+    SYS_PROFILE_MAP,
+    VARIABLE_CATALOG,
+    fetch_ablation_and_audits,
+    fetch_multivariate_eda,
+    fetch_univariate_stats,
+)
+
+app = Flask(__name__)
+CORS(app, resources={r"/api/*": {"origins": "*"}})
+
+PROJECT_RESOURCES = {
+    "repositories": [
+        {
+            "label": "GitHub Source Repository",
+            "description": "Full reproducible L0–L10 pipeline, DuckDB ETL, scikit-learn / XGBoost modeling, and Flask + React web app.",
+            "url": "https://github.com/JBG89Spain",
+        },
+        {
+            "label": "Hugging Face Model & Serving Artifacts (JBG89Spain/ESS11Project)",
+            "description": "Serialized production bundles (.joblib), serving DuckDB database, confusion matrices, and synthesis docs.",
+            "url": "https://huggingface.co/datasets/JBG89Spain/ESS11Project",
+        },
+        {
+            "label": "Hugging Face Raw ESS Survey Mirror (JBG89Spain/ESSsurveys.sav)",
+            "description": "Multi-round European Social Survey (ESS1–ESS11) mirror and official HTML codebook used in Layer 0.",
+            "url": "https://huggingface.co/datasets/JBG89Spain/ESSsurveys.sav",
+        },
+    ],
+    "official_ess_docs": [
+        {
+            "label": "ESS Round 11 Data & Documentation Portal (2023/24)",
+            "description": "Official European Social Survey Round 11 portal, questionnaires, country fieldwork reports, and sampling designs.",
+            "url": "https://www.europeansocialsurvey.org/data-portal",
+        },
+        {
+            "label": "ESS Weighting Guide — Design & Analysis Weights (anweight)",
+            "description": "Official methodology explaining Horvitz–Thompson inclusion weights, post-stratification (pspwght), population size weights (pweight), and combined anweight.",
+            "url": "https://www.europeansocialsurvey.org/methodology/ess-methodology/data-processing-and-archiving/weighting",
+        },
+        {
+            "label": "ESS11 Source Questionnaire & Variable Codebook",
+            "description": "Official ESS11 item definitions, response scales, and missing-value routing conventions (6/66 vs. 7/8/9).",
+            "url": "https://ess.sikt.no/en/datafile/242aaa39-3bbb-40f5-98bf-bfb1ce53d8ef",
+        },
+    ],
+    "methodological_highlights": [
+        {
+            "title": "Why 0.67–0.72 ROC-AUC is the Empirical Ceiling in Cross-National ESS Ideology",
+            "body": "Cross-national survey literature on ESS left-right self-placement (lrscale) establishes an empirical discriminative ceiling around 0.70–0.72 ROC-AUC when geographic identifiers (cntry) are strictly withheld, because 'left' and 'right' carry distinct historical meanings across Western, Northern, Southern, and Post-Communist European party systems.",
+        },
+        {
+            "title": "Disjoint Pool Architecture (11 Z_sys + 12 X_core = 23 Variables)",
+            "body": "Systemic orientation variables (Z_sys: democratic satisfaction, legal trust, voting, boycotting, Schwartz values) are strictly isolated inside a 5-class RBF-SVC with fixed theoretical centroids so they never leak directly into the ideological classifier.",
+        },
+        {
+            "title": "Breaking Midpoint-5 Modal Collapse",
+            "body": "Because 32.3% of European respondents select exact score 5 on lrscale, standard classifiers collapse toward the center. Discretizing into 5 nested bands (0–2 | 3–4 | 5 | 6–7 | 8–10) and weighting midpoint pile-up by systemic archetype legitimacy rescues extreme-flank recall.",
+        },
+    ],
+}
+
+
+@app.get("/api/health")
+def health_check():
+    return jsonify({
+        "status": "ok",
+        "pipeline_loaded": REGISTRY.pipeline is not None,
+        "timeseries_loaded": bool(REGISTRY.ts_dicts),
+        "sarimax_loaded": bool(REGISTRY.sarimax_bundle),
+    })
+
+
+# ==============================================================================
+# PAGE 0: PROJECT INTRODUCTION, METHODOLOGICAL SYNTHESIS & OFFICIAL ESS DOCS
+# ==============================================================================
+@app.get("/api/page0/overview")
+def api_page0_overview():
+    return jsonify({
+        "sections": REGISTRY.get_synthesis_sections(),
+        "resources": PROJECT_RESOURCES,
+    })
+
+
+# ==============================================================================
+# PAGE 1: EXPERIMENTAL AUDIT, ABLATION LADDER, GOLDEN RULES & CONFUSION MATRIX
+# ==============================================================================
+@app.get("/api/page1/audit")
+@app.get("/api/page1/intro")
+def api_page1_audit():
+    audits = fetch_ablation_and_audits()
+    return jsonify({
+        "sections": REGISTRY.get_synthesis_sections(),
+        "ablation_chart": audits["ablation_chart"],
+        "golden_rules": audits["golden_rules"],
+        "wilcoxon_tests": audits["wilcoxon_tests"],
+        "confusion_matrix_image_url": "/api/page1/confusion-matrix.png",
+    })
+
+
+@app.get("/api/page1/confusion-matrix.png")
+def api_page1_confusion_matrix_png():
+    if not CM_IMG_PATH.exists():
+        return jsonify({"error": "Confusion matrix PNG not found"}), 404
+    return send_file(CM_IMG_PATH, mimetype="image/png")
+
+
+# ==============================================================================
+# PAGE 2: UNIVARIATE DESCRIPTIVE ANALYSIS (WEIGHTED BY ANWEIGHT)
+# ==============================================================================
+@app.get("/api/page2/catalog")
+def api_page2_catalog():
+    return jsonify({"variables": VARIABLE_CATALOG})
+
+
+@app.get("/api/page2/univariate")
+def api_page2_univariate():
+    var_name = request.args.get("var", "lrscale")
+    ecogroup = request.args.get("ecogroup", "ALL")
+    cntry = request.args.get("cntry", "ALL")
+    try:
+        return jsonify(fetch_univariate_stats(var_name=var_name, ecogroup=ecogroup, cntry=cntry))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+# ==============================================================================
+# PAGE 3: MULTIVARIATE ANALYSIS & EDA (FALSE NEUTRAL, STRATA, AND SPEARMAN)
+# ==============================================================================
+@app.get("/api/page3/multivariate")
+def api_page3_multivariate():
+    return jsonify(fetch_multivariate_eda())
+
+
+# ==============================================================================
+# PAGE 4: TIME SERIES (ESS1–ESS11) AND MACRO SARIMAX SIMULATOR
+# ==============================================================================
+@app.get("/api/page4/timeseries")
+def api_page4_timeseries():
+    return jsonify(REGISTRY.ts_dicts)
+
+
+@app.post("/api/page4/sarimax-simulate")
+def api_page4_sarimax_simulate():
+    payload = request.get_json(silent=True) or {}
+    cntry = str(payload.get("cntry", "ES")).upper()
+    target = str(payload.get("target", "lrscale"))  # "lrscale" or "happy"
+    shocks = payload.get("shocks", {})
+
+    bundle = REGISTRY.sarimax_bundle or {}
+    models_map = bundle.get("models", {})
+    exog_cols = bundle.get("exog_cols") or ["gdcapita", "inflation", "unemploy", "govdebt", "ginicoef"]
+
+    # Support both nested schema models[cntry]["sarimax_<target>"] (from s3_2_eda_timeseries.py)
+    # and flat schema models[f"{cntry}_{target}"]
+    flat_key = f"{cntry}_{target}"
+    if cntry in models_map and isinstance(models_map[cntry], dict):
+        country_entry = models_map[cntry]
+        model_key = f"sarimax_{target}"
+        if model_key not in country_entry:
+            return jsonify({
+                "error": f"Target '{target}' not found for {cntry}. Available keys: {list(country_entry.keys())}"
+            }), 404
+
+        res_fit = country_entry[model_key]
+        scaler = country_entry["exog_scaler"]
+        val_df = country_entry["val_df"].copy()
+
+        for col in exog_cols:
+            if col in shocks and col in val_df.columns:
+                val_df[col] = pd.to_numeric(val_df[col], errors="coerce") + float(shocks[col])
+
+        exog_scaled = scaler.transform(val_df[exog_cols])
+        fc = res_fit.get_forecast(steps=len(val_df), exog=exog_scaled)
+        mean_fc = np.asarray(fc.predicted_mean, dtype=float)
+        ci = np.asarray(fc.conf_int(), dtype=float)
+
+        if "year" in val_df.columns:
+            years = val_df["year"].tolist()
+        elif hasattr(val_df.index, "year"):
+            years = val_df.index.year.tolist()
+        else:
+            years = list(range(2021, 2021 + len(val_df)))
+
+        return jsonify({
+            "cntry": cntry,
+            "target": target,
+            "years": years,
+            "forecast_mean": np.round(mean_fc, 3).tolist(),
+            "ci_lower": np.round(ci[:, 0], 3).tolist(),
+            "ci_upper": np.round(ci[:, 1], 3).tolist(),
+        })
+
+    if flat_key in models_map:
+        entry = models_map[flat_key]
+        res_fit = entry["fitted_result"]
+        scaler = entry["exog_scaler"]
+        e_cols = entry.get("exog_cols", exog_cols)
+        base_future_exog = entry["val_exog_raw"].copy()
+
+        for col in e_cols:
+            if col in shocks and col in base_future_exog.columns:
+                base_future_exog[col] = base_future_exog[col] + float(shocks[col])
+
+        exog_scaled = scaler.transform(base_future_exog[e_cols])
+        fc = res_fit.get_forecast(steps=len(base_future_exog), exog=exog_scaled)
+        mean_fc = np.asarray(fc.predicted_mean, dtype=float)
+        ci = np.asarray(fc.conf_int(), dtype=float)
+
+        return jsonify({
+            "cntry": cntry,
+            "target": target,
+            "years": entry.get("val_years", [2023]),
+            "forecast_mean": np.round(mean_fc, 3).tolist(),
+            "ci_lower": np.round(ci[:, 0], 3).tolist(),
+            "ci_upper": np.round(ci[:, 1], 3).tolist(),
+        })
+
+    return jsonify({
+        "error": f"No SARIMAX model found for {cntry} ({target}). Available countries: {list(models_map.keys())}"
+    }), 404
+
+
+# ==============================================================================
+# PAGE 5: LIVE PREDICTIVE SIMULATOR (LRSCALE 5 BANDS + ARCHETYPE SVC)
+# ==============================================================================
+@app.post("/api/page5/predict")
+def api_page5_predict():
+    if REGISTRY.pipeline is None:
+        return jsonify({"error": "Production pipeline bundle not loaded."}), 500
+
+    body = request.get_json(silent=True) or {}
+    answers = body.get("answers", {})
+    ecogroupfc = int(body.get("ecogroupfc", 1))  # 0=Poor, 1=Mid, 2=Rich
+
+    l8_meta = REGISTRY.pipeline.l8_bundle
+    expected_cols = l8_meta["x_base_core"] + l8_meta["z_sys_cols"]
+    row = {col: answers.get(col, np.nan) for col in expected_cols}
+    row["ecogroupfc"] = ecogroupfc
+    df_user = pd.DataFrame([row])
+
+    pred_df = REGISTRY.pipeline.predict_with_audit(df_user)
+    rec = pred_df.iloc[0].to_dict()
+
+    band_id = int(rec["pred_lrscale_band"])
+    sys_id = int(rec["svc_sys_pred"])
+    sys_name = str(rec.get("svc_sys_label") or SYS_PROFILE_MAP[sys_id])
+
+    band_probs = [
+        {"band_id": i, "label": BAND_LABELS[i], "probability": round(float(rec[f"prob_band_{i}"]) * 100.0, 2)}
+        for i in range(5)
+    ]
+
+    multi_ref = fetch_multivariate_eda()
+    cohort_band_dist = multi_ref["band_by_systemic_profile_pct"].get(sys_name, {})
+
+    return jsonify({
+        "prediction": {
+            "lrscale_band_id": band_id,
+            "lrscale_band_label": str(rec.get("pred_lrscale_label") or BAND_LABELS[band_id]),
+            "expected_lrscale_0_10": round(float(rec["expected_band_score"]) * 2.5, 2),
+            "band_probabilities_pct": band_probs,
+        },
+        "systemic_archetype": {
+            "profile_id": sys_id,
+            "profile_name": sys_name,
+            "sys_fake_neutral_weight": round(float(rec["sys_fake_neutral_weight"]), 4),
+            "fake_neutral_score": round(float(rec["fake_neutral_score"]), 4),
+            "ceiling_desirability_score": round(float(rec["ceiling_desirability_score"]), 4),
+        },
+        "european_reference_frequencies": {
+            "archetype_name": sys_name,
+            "ideological_distribution_in_ess11_pct": cohort_band_dist,
+        },
+    })
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000, debug=True)
