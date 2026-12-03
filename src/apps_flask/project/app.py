@@ -147,41 +147,40 @@ def api_page3_multivariate():
 # ==============================================================================
 @app.get("/api/page4/timeseries")
 def api_page4_timeseries():
-    return jsonify(REGISTRY.ts_dicts)
+    return jsonify(REGISTRY.get_timeseries_payload())
 
 
 @app.post("/api/page4/sarimax-simulate")
 def api_page4_sarimax_simulate():
     payload = request.get_json(silent=True) or {}
-    cntry = str(payload.get("cntry", "ES")).upper()
-    target = str(payload.get("target", "lrscale"))  # "lrscale" or "happy"
-    shocks = payload.get("shocks", {})
+    cntry = str(payload.get("cntry", "ES")).strip().upper()
+    target = str(payload.get("target", "lrscale")).strip().lower()
+    shocks = payload.get("shocks", {}) or {}
 
     bundle = REGISTRY.sarimax_bundle or {}
-    models_map = bundle.get("models", {})
+    countries_map = bundle.get("countries") or {}
+    models_map = bundle.get("models") or {}
     exog_cols = bundle.get("exog_cols") or ["gdcapita", "inflation", "unemploy", "govdebt", "ginicoef"]
+    available = sorted(countries_map.keys()) or sorted(models_map.keys())
 
-    # Support both nested schema models[cntry]["sarimax_<target>"] (from s3_2_eda_timeseries.py)
-    # and flat schema models[f"{cntry}_{target}"]
-    flat_key = f"{cntry}_{target}"
-    if cntry in models_map and isinstance(models_map[cntry], dict):
-        country_entry = models_map[cntry]
-        model_key = f"sarimax_{target}"
-        if model_key not in country_entry:
+    if cntry in countries_map and isinstance(countries_map[cntry], dict):
+        country_entry = countries_map[cntry]
+        model_key = "sarimax_happy" if target in ("happy", "happiness", "happy_wave") else "sarimax_lrscale"
+        if model_key not in country_entry or country_entry[model_key] is None:
             return jsonify({
                 "error": f"Target '{target}' not found for {cntry}. Available keys: {list(country_entry.keys())}"
             }), 404
 
         res_fit = country_entry[model_key]
-        scaler = country_entry["exog_scaler"]
+        scaler = country_entry.get("exog_scaler")
         val_df = country_entry["val_df"].copy()
 
         for col in exog_cols:
             if col in shocks and col in val_df.columns:
                 val_df[col] = pd.to_numeric(val_df[col], errors="coerce") + float(shocks[col])
 
-        exog_scaled = scaler.transform(val_df[exog_cols])
-        fc = res_fit.get_forecast(steps=len(val_df), exog=exog_scaled)
+        exog_input = scaler.transform(val_df[exog_cols]) if scaler is not None else val_df[exog_cols].to_numpy()
+        fc = res_fit.get_forecast(steps=len(val_df), exog=exog_input)
         mean_fc = np.asarray(fc.predicted_mean, dtype=float)
         ci = np.asarray(fc.conf_int(), dtype=float)
 
@@ -195,12 +194,14 @@ def api_page4_sarimax_simulate():
         return jsonify({
             "cntry": cntry,
             "target": target,
+            "available_countries": available,
             "years": years,
             "forecast_mean": np.round(mean_fc, 3).tolist(),
             "ci_lower": np.round(ci[:, 0], 3).tolist(),
             "ci_upper": np.round(ci[:, 1], 3).tolist(),
         })
 
+    flat_key = f"{cntry}_{target}"
     if flat_key in models_map:
         entry = models_map[flat_key]
         res_fit = entry["fitted_result"]
@@ -220,6 +221,7 @@ def api_page4_sarimax_simulate():
         return jsonify({
             "cntry": cntry,
             "target": target,
+            "available_countries": available,
             "years": entry.get("val_years", [2023]),
             "forecast_mean": np.round(mean_fc, 3).tolist(),
             "ci_lower": np.round(ci[:, 0], 3).tolist(),
@@ -227,7 +229,7 @@ def api_page4_sarimax_simulate():
         })
 
     return jsonify({
-        "error": f"No SARIMAX model found for {cntry} ({target}). Available countries: {list(models_map.keys())}"
+        "error": f"No SARIMAX model found for {cntry} ({target}). Available countries: {available}"
     }), 404
 
 

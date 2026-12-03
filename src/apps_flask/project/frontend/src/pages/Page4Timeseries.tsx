@@ -34,31 +34,15 @@ const COUNTRIES = [
   { code: "BG", label: "Bulgaria (Poor)" },
 ];
 
-function extractHistory(ts: Record<string, unknown>) {
-  // ts_dicts structure is flexible; collect any {cntry: {years: [], values: []}} shapes we can find.
-  const series: { country: string; year: number; value: number }[] = [];
-  for (const [key, val] of Object.entries(ts)) {
-    if (val && typeof val === "object" && !Array.isArray(val)) {
-      const entry = val as Record<string, unknown>;
-      const years = entry.years ?? entry.val_years;
-      const values =
-        entry.values ??
-        entry.mean_values ??
-        entry.vals ??
-        entry.series ??
-        (entry.target === "lrscale" ? entry.lrscale : undefined);
-      if (Array.isArray(years) && Array.isArray(values)) {
-        years.forEach((y, i) => {
-          const v = values[i];
-          if (typeof v === "number" && typeof y === "number") {
-            series.push({ country: key.toUpperCase(), year: y, value: v });
-          }
-        });
-      }
-    }
-  }
-  return series;
-}
+type CountrySeriesEntry = {
+  years?: (number | null)[];
+  lrscale_wave?: (number | null)[];
+  happy_wave?: (number | null)[];
+};
+
+type TimeseriesPayload = {
+  series?: Record<string, CountrySeriesEntry>;
+};
 
 function SarimaxSimulator() {
   const [cntry, setCntry] = useState("ES");
@@ -171,7 +155,7 @@ function SarimaxSimulator() {
           )}
         </div>
 
-        <div className="min-h-[380px] rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+        <div className="h-[380px] w-full rounded-lg border border-slate-200 p-3 dark:border-slate-800">
           {running ? (
             <Spinner />
           ) : result ? (
@@ -227,7 +211,6 @@ function SarimaxSimulator() {
 }
 
 function PartyVoteChart({ ts }: { ts: Record<string, unknown> }) {
-  // Spain historical party vote at ESS1/ESS6/ESS11 if present in ts_dicts
   const rows = useMemo(() => {
     const out: { party: string; ess1: number; ess6: number; ess11: number }[] = [];
     for (const [key, val] of Object.entries(ts)) {
@@ -295,13 +278,26 @@ export default function Page4() {
     );
   }
 
-  const series = extractHistory(ts.data);
-  const years = Array.from(new Set(series.map((s) => s.year))).sort((a, b) => a - b);
-  const trendData = years.map((y) => {
+  const seriesMap = (ts.data as TimeseriesPayload)?.series;
+  const targetCodes = ["DE", "ES", "BG"];
+
+  const allYears = Array.from(
+    new Set(
+      targetCodes
+        .flatMap((c) => seriesMap?.[c]?.years ?? [])
+        .filter((y): y is number => typeof y === "number" && Number.isFinite(y))
+    )
+  ).sort((a, b) => a - b);
+
+  const trendData = allYears.map((y) => {
     const row: Record<string, number> = { year: y };
-    ["DE", "ES", "BG"].forEach((c) => {
-      const hit = series.find((s) => s.country === c && s.year === y);
-      if (hit) row[c] = hit.value;
+    targetCodes.forEach((c) => {
+      const cSeries = seriesMap?.[c];
+      const idx = cSeries?.years?.indexOf(y) ?? -1;
+      const val = idx >= 0 ? cSeries?.lrscale_wave?.[idx] : undefined;
+      if (typeof val === "number" && Number.isFinite(val)) {
+        row[c] = Number(val.toFixed(3));
+      }
     });
     return row;
   });
@@ -315,7 +311,7 @@ export default function Page4() {
 
       <Card
         title="Ideological trend 2002–2023"
-        subtitle="Germany (Rich), Spain (Mid), Bulgaria (Poor). If your ts_dicts use different keys, series appear once they match."
+        subtitle="Germany (Rich), Spain (Mid), Bulgaria (Poor)."
       >
         {trendData.length === 0 ? (
           <p className="text-sm text-slate-500">

@@ -6,7 +6,7 @@ import Page2 from "./pages/Page2Univariate";
 import Page3 from "./pages/Page3Multivariate";
 import Page4 from "./pages/Page4Timeseries";
 import Page5 from "./pages/Page5Simulator";
-
+import "katex/dist/katex.min.css";
 const TABS = [
   { id: "overview", label: "Introduction" },
   { id: "audit", label: "Audit" },

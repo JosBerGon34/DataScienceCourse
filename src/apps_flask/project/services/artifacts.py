@@ -136,6 +136,59 @@ class ArtifactRegistry:
             slug = re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_") or f"sec_{idx}"
             sections.append({"id": slug, "title": title, "markdown": body})
         return sections
+        
+    def get_timeseries_payload(self) -> dict[str, Any]:
+        ts_bundle = self.ts_dicts or {}
+        sarimax_bundle = self.sarimax_bundle or {}
+        wave_records = ts_bundle.get("wave_summary_records") or []
+        tri_tier = ts_bundle.get("tri_tier_countries") or {}
+        sarimax_countries = sarimax_bundle.get("countries") or {}
 
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        for rec in wave_records:
+            cntry = str(rec.get("cntry") or "").strip().upper()
+            if cntry:
+                grouped.setdefault(cntry, []).append(rec)
+
+        series_by_country: dict[str, dict[str, Any]] = {}
+        for cntry, rows in grouped.items():
+            rows_sorted = sorted(
+                rows,
+                key=lambda r: (
+                    int(r["year"]) if r.get("year") is not None else 0,
+                    int(r["essround"]) if r.get("essround") is not None else 0,
+                ),
+            )
+            meta = tri_tier.get(cntry, {})
+            sar_meta = sarimax_countries.get(cntry, {})
+            series_by_country[cntry] = {
+                "cntry": cntry,
+                "name": meta.get("name") or sar_meta.get("country_name") or cntry,
+                "iso3": meta.get("iso3"),
+                "ecogroup": meta.get("ecogroup") or sar_meta.get("ecogroup"),
+                "ecogroupfc": meta.get("ecogroupfc"),
+                "years": [r.get("year") for r in rows_sorted],
+                "essrounds": [r.get("essround") for r in rows_sorted],
+                "dates": [r.get("date") for r in rows_sorted],
+                "lrscale_wave": [r.get("lrscale_wave") for r in rows_sorted],
+                "happy_wave": [r.get("happy_wave") for r in rows_sorted],
+                "n_obs": [r.get("n_obs") for r in rows_sorted],
+            }
+
+        priority = [c for c in ["DE", "ES", "BG"] if c in series_by_country]
+        others = sorted(c for c in series_by_country if c not in priority)
+        ordered = priority + others
+
+        return {
+            "created_utc": ts_bundle.get("created_utc"),
+            "available_countries": sorted(sarimax_countries.keys()) or ["DE", "ES", "BG"],
+            "tri_tier_countries": tri_tier,
+            "exog_cols": ts_bundle.get("exog_cols") or [],
+            "ess_round_year": ts_bundle.get("ess_round_year") or {},
+            "ess_party_dicts": ts_bundle.get("ess_party_dicts") or [],
+            "multibar_eda": ts_bundle.get("multibar_eda") or {},
+            "wave_summary_records": wave_records,
+            "series": {c: series_by_country[c] for c in ordered},
+        }
 
 REGISTRY = ArtifactRegistry()

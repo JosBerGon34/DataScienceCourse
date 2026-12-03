@@ -3,37 +3,84 @@ import { useAsync } from "../api/useAsync";
 import { fetchPage0Overview } from "../api/endpoints";
 import { PageHeader, Card, Kpi } from "../components/ui";
 import { AsyncBoundary } from "../components/AsyncBoundary";
+import ReactMarkdown from "react-markdown";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
 
-function Markdownish({ text }: { text: string }) {
-  const lines = text.split("\n");
+function normalizeMathMarkdown(raw: string): string {
+  // Normaliza dobles barras de escape en comandos LaTeX (p.ej. \\rightarrow -> \rightarrow)
+  // y limpia líneas sueltas con nombres de archivos .md al final de párrafos
+  return raw
+    .replace(/\\\\([a-zA-Z]+)/g, "\\$1")
+    .replace(/\n\s*[A-Za-z0-9_.-]+\.md\s*$/gm, "");
+}
+
+function MathMarkdown({
+  text,
+  inline = false,
+  className = "",
+}: {
+  text: string;
+  inline?: boolean;
+  className?: string;
+}) {
+  const cleaned = normalizeMathMarkdown(text);
+
+  if (inline) {
+    return (
+      <span className={`text-inherit [&_.katex]:text-current ${className}`}>
+        <ReactMarkdown
+          remarkPlugins={[remarkMath]}
+          rehypePlugins={[rehypeKatex]}
+          components={{
+            p: ({ children }) => <span className="text-inherit">{children}</span>,
+            strong: ({ children }) => <strong className="font-semibold text-white">{children}</strong>,
+            code: ({ children }) => (
+              <code className="rounded bg-slate-800/80 px-1 py-0.5 text-xs text-indigo-300">
+                {children}
+              </code>
+            ),
+          }}
+        >
+          {cleaned}
+        </ReactMarkdown>
+      </span>
+    );
+  }
+
   return (
-    <div className="space-y-2 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-      {lines.map((line, i) => {
-        const trimmed = line.trim();
-        if (!trimmed) return <div key={i} className="h-1" />;
-        if (trimmed.startsWith("###")) {
-          return (
-            <h4 key={i} className="pt-2 text-sm font-bold text-slate-900 dark:text-slate-100">
-              {trimmed.replace(/^#+\s*/, "")}
-            </h4>
-          );
-        }
-        if (trimmed.startsWith("##")) {
-          return (
-            <h3 key={i} className="pt-2 text-base font-bold text-slate-900 dark:text-slate-100">
-              {trimmed.replace(/^#+\s*/, "")}
-            </h3>
-          );
-        }
-        if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
-          return (
-            <li key={i} className="ml-5 list-disc">
-              {trimmed.slice(2)}
-            </li>
-          );
-        }
-        return <p key={i}>{trimmed}</p>;
-      })}
+    <div
+      className={`space-y-2.5 text-sm leading-relaxed text-slate-200 [&_.katex]:text-slate-100 ${className}`}
+    >
+      <ReactMarkdown
+        remarkPlugins={[remarkMath]}
+        rehypePlugins={[rehypeKatex]}
+        components={{
+          p: ({ children }) => <p className="text-slate-200">{children}</p>,
+          ul: ({ children }) => <ul className="ml-5 list-disc space-y-1.5 text-slate-200">{children}</ul>,
+          ol: ({ children }) => <ol className="ml-5 list-decimal space-y-1.5 text-slate-200">{children}</ol>,
+          li: ({ children }) => <li className="text-slate-200">{children}</li>,
+          strong: ({ children }) => <strong className="font-semibold text-white">{children}</strong>,
+          em: ({ children }) => <em className="italic text-slate-300">{children}</em>,
+          code: ({ children }) => (
+            <code className="rounded bg-slate-800/90 px-1.5 py-0.5 text-xs text-indigo-300">
+              {children}
+            </code>
+          ),
+          table: ({ children }) => (
+            <div className="my-3 overflow-x-auto rounded-lg border border-slate-700/80">
+              <table className="min-w-full divide-y divide-slate-700 text-left text-xs text-slate-200">
+                {children}
+              </table>
+            </div>
+          ),
+          thead: ({ children }) => <thead className="bg-slate-800/90 text-slate-100">{children}</thead>,
+          th: ({ children }) => <th className="px-3 py-2 font-semibold text-white">{children}</th>,
+          td: ({ children }) => <td className="border-t border-slate-800 px-3 py-2 text-slate-200">{children}</td>,
+        }}
+      >
+        {cleaned}
+      </ReactMarkdown>
     </div>
   );
 }
@@ -78,9 +125,10 @@ export default function Page0Overview({
       <div className="grid gap-4 md:grid-cols-3">
         {resources.methodological_highlights.map((item, idx) => (
           <Card key={idx} title={item.title}>
-            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              {item.body}
-            </p>
+            <MathMarkdown
+              text={item.body}
+              className="text-xs leading-relaxed text-slate-600 dark:text-slate-300"
+            />
           </Card>
         ))}
       </div>
@@ -104,16 +152,18 @@ export default function Page0Overview({
                   }}
                   className="flex w-full items-center justify-between py-3 text-left"
                 >
-                  <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    {s.title}
-                  </span>
-                  <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400">
+                  <MathMarkdown
+                    inline
+                    text={s.title}
+                    className="text-sm font-semibold text-slate-900 dark:text-slate-100"
+                  />
+                  <span className="ml-4 shrink-0 text-xs font-medium text-indigo-600 dark:text-indigo-400">
                     {open ? "Hide" : "Expand"}
                   </span>
                 </button>
                 {open && (
                   <div className="pb-4">
-                    <Markdownish text={s.markdown} />
+                    <MathMarkdown text={s.markdown} />
                   </div>
                 )}
               </div>
