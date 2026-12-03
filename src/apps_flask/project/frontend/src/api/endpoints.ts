@@ -103,6 +103,7 @@ export interface SarimaxResponse {
   cntry: string;
   target: string;
   years: (string | number)[];
+  periods?: string[];
   forecast_mean: number[];
   ci_lower: number[];
   ci_upper: number[];
