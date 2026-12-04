@@ -372,30 +372,139 @@ def fetch_ablation_and_audits() -> dict[str, Any]:
 
 
 def fetch_univariate_stats(var_name: str, ecogroup: str = "ALL", cntry: str = "ALL") -> dict[str, Any]:
-    with _connect_ro() as con:
-        avail_cols = {r[0] for r in con.execute("DESCRIBE l8_ess11_semantic_fe").fetchall()}
-        if var_name not in avail_cols:
-            raise ValueError(f"Variable '{var_name}' not found in l8_ess11_semantic_fe.")
+    z_sys_info: dict[str, dict[str, Any]] = {
+        "stfdem": {"axis": "systemic_satisfaction", "label": "Satisfaction with democracy", "isolated_from_x": True},
+        "trstlgl": {"axis": "institutional_trust", "label": "Trust in the legal system", "isolated_from_x": True},
+        "lawobey": {"axis": "systemic_norm", "label": "Citizens should always obey laws", "isolated_from_x": True},
+        "psppsgva": {"axis": "political_efficacy", "label": "Political system allows say in government", "isolated_from_x": True},
+        "psppipla": {"axis": "political_efficacy", "label": "Political system allows influence on politics", "isolated_from_x": True},
+        "vote": {"axis": "civic_participation", "label": "Voted in last national election", "isolated_from_x": True},
+        "clsprty": {"axis": "partisan_attachment", "label": "Feel close to a particular party", "isolated_from_x": True},
+        "polintr": {"axis": "political_engagement", "label": "How interested in politics", "isolated_from_x": True},
+        "pbldmn": {"axis": "civic_action", "label": "Taken part in lawful public demonstration", "isolated_from_x": True},
+        "bctprd": {"axis": "civic_action", "label": "Boycotted certain products last 12 months", "isolated_from_x": True},
+        "sgnptit": {"axis": "civic_action", "label": "Signed petition last 12 months", "isolated_from_x": True},
+        "pstplonl": {"axis": "civic_action", "label": "Posted/shared political content online", "isolated_from_x": True},
+        "ipfrule": {"axis": "schwartz_values", "label": "Important to do what is told and follow rules", "isolated_from_x": True},
+        "ipcrtiv": {"axis": "schwartz_values", "label": "Important to think new ideas and be creative", "isolated_from_x": True},
+        "impdiff": {"axis": "schwartz_values", "label": "Important to try new and different things in life", "isolated_from_x": True},
+    }
 
-        where_clauses = [f'"{var_name}" IS NOT NULL']
+    fallback_tables = [
+        "l8_ess11_semantic_fe",
+        "l5_ess11_locked",
+        "l4_ess11_screened",
+        "l3_ess11_enriched",
+    ]
+
+    def _resolve_var_source(con: Any, target_var: str) -> tuple[str | None, str | None, dict[str, Any]]:
+        existing_tables = {r[0] for r in con.execute("SHOW TABLES").fetchall()}
+        target_low = target_var.strip().lower()
+
+        chosen_table: str | None = None
+        chosen_col: str | None = None
+
+        for tbl in fallback_tables:
+            if tbl not in existing_tables:
+                continue
+            cols = [str(r[0]) for r in con.execute(f'DESCRIBE "{tbl}"').fetchall()]
+            col_map = {c.lower(): c for c in cols}
+            if target_low in col_map:
+                chosen_table = tbl
+                chosen_col = col_map[target_low]
+                break
+
+        meta: dict[str, Any] = {}
+        if "l0_valid_cols" in existing_tables and chosen_col is not None:
+            row = con.execute(
+                """
+                SELECT sector, description, range_str, var_kind
+                FROM l0_valid_cols
+                WHERE LOWER(var_name) = LOWER(?)
+                LIMIT 1
+                """,
+                [chosen_col],
+            ).fetchone()
+            if row:
+                meta = {
+                    "sector": row[0],
+                    "description": row[1],
+                    "range_str": row[2],
+                    "var_kind": row[3],
+                }
+
+        z_meta = z_sys_info.get(target_low)
+        if z_meta:
+            meta = {
+                **meta,
+                "is_z_sys": True,
+                "z_sys_axis": z_meta["axis"],
+                "z_sys_label": z_meta["label"],
+                "isolated_from_x": z_meta["isolated_from_x"],
+            }
+        else:
+            meta = {
+                **meta,
+                "is_z_sys": False,
+                "z_sys_axis": None,
+                "z_sys_label": None,
+                "isolated_from_x": False,
+            }
+
+        return chosen_table, chosen_col, meta
+
+    with _connect_ro() as con:
+        src_table, col_exact, var_meta = _resolve_var_source(con, var_name)
+        if not src_table or not col_exact:
+            raise ValueError(
+                f"Variable '{var_name}' not found in available DuckDB tables ({', '.join(fallback_tables)})."
+            )
+
+        tbl_cols = {str(r[0]).lower() for r in con.execute(f'DESCRIBE "{src_table}"').fetchall()}
+        weight_expr = "COALESCE(anweight, 1.0)" if "anweight" in tbl_cols else "1.0"
+
+        where_clauses = [f'"{col_exact}" IS NOT NULL']
         params: list[Any] = []
-        if ecogroup != "ALL":
+        if ecogroup != "ALL" and "ecogroup" in tbl_cols:
             where_clauses.append("ecogroup = ?")
             params.append(ecogroup)
-        if cntry != "ALL":
-            where_clauses.append("cntry = ?")
+        if cntry != "ALL" and "cntry" in tbl_cols:
+            where_clauses.append("UPPER(TRIM(cntry)) = ?")
             params.append(cntry.upper())
 
-        sql = f'SELECT "{var_name}" AS val, COALESCE(anweight, 1.0) AS w FROM l8_ess11_semantic_fe WHERE {" AND ".join(where_clauses)}'
+        sql = (
+            f'SELECT "{col_exact}" AS val, {weight_expr} AS w '
+            f'FROM "{src_table}" WHERE {" AND ".join(where_clauses)}'
+        )
         df = con.execute(sql, params).df()
 
     if df.empty:
-        return {"variable": var_name, "n_valid": 0, "stats": {}, "histogram": []}
+        return {
+            "variable": var_name,
+            "source_table": src_table,
+            "meta": var_meta,
+            "filters": {"ecogroup": ecogroup, "cntry": cntry},
+            "n_valid": 0,
+            "stats": {},
+            "histogram": [],
+        }
 
     x = pd.to_numeric(df["val"], errors="coerce").to_numpy(dtype=np.float64)
     w = pd.to_numeric(df["w"], errors="coerce").fillna(1.0).to_numpy(dtype=np.float64)
-    valid = np.isfinite(x)
+    valid = np.isfinite(x) & np.isfinite(w) & (w > 0)
     x, w = x[valid], w[valid]
+
+    if len(x) == 0:
+        return {
+            "variable": var_name,
+            "source_table": src_table,
+            "meta": var_meta,
+            "filters": {"ecogroup": ecogroup, "cntry": cntry},
+            "n_valid": 0,
+            "stats": {},
+            "histogram": [],
+        }
+
     w_norm = w / np.sum(w)
 
     order = np.argsort(x)
@@ -429,6 +538,8 @@ def fetch_univariate_stats(var_name: str, ecogroup: str = "ALL", cntry: str = "A
 
     return {
         "variable": var_name,
+        "source_table": src_table,
+        "meta": var_meta,
         "filters": {"ecogroup": ecogroup, "cntry": cntry},
         "n_valid": int(len(x)),
         "stats": {

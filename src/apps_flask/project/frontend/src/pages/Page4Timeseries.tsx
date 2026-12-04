@@ -82,7 +82,7 @@ function SarimaxSimulator() {
 
   return (
     <Card
-      title="Macro shock simulator (SARIMAX)"
+      title="Macro shock simulator (SARIMAX) from 2023Q4 to 2024Q4 prediction"
       subtitle="Perturb macro drivers and re-forecast the ideological trajectory with 95% confidence bounds."
     >
       <div className="grid gap-5 lg:grid-cols-[320px_1fr]">
@@ -270,7 +270,7 @@ export default function Page4() {
     return (
       <>
         <PageHeader
-          title="Historical Time Series"
+          title="Historical Time Series data from 2002 to 2023"
           subtitle="ESS1–ESS11 ideological evolution and macro SARIMAX simulation."
         />
         {ts.status === "loading" ? <Spinner /> : <ErrorState message={ts.error} onRetry={ts.refetch} />}
