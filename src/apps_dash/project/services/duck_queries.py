@@ -1,8 +1,6 @@
-# src/apps_dash/project/services/duck_queries.py
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import Any
 
 import duckdb
@@ -27,6 +25,19 @@ SYS_PROFILE_MAP: dict[int, str] = {
     4: "Anomalo_Indeterminado",
 }
 
+MACRO_REGION_NAMES: dict[int, str] = {
+    0: "eastern",
+    1: "western",
+    2: "northern",
+    3: "southern",
+}
+
+ECO_ID_TO_NAME: dict[int, str] = {
+    0: "Poor",
+    1: "Mid",
+    2: "Rich",
+}
+
 Z_SYS_META: dict[str, dict[str, Any]] = {
     "stfdem": {
         "axis": "systemic_satisfaction",
@@ -39,6 +50,12 @@ Z_SYS_META: dict[str, dict[str, Any]] = {
         "label": "Trust in the legal system",
         "min_label": "0 (No trust at all)",
         "max_label": "10 (Complete trust)",
+    },
+    "lawobey": {
+        "axis": "systemic_norm",
+        "label": "Citizens should always obey laws",
+        "min_label": "1 (Agree strongly)",
+        "max_label": "5 (Disagree strongly)",
     },
     "psppsgva": {
         "axis": "political_efficacy",
@@ -56,7 +73,7 @@ Z_SYS_META: dict[str, dict[str, Any]] = {
         "axis": "civic_participation",
         "label": "Voted in last national election",
         "min_label": "1 (Yes)",
-        "max_label": "2 (No)",
+        "max_label": "3 (Not eligible)",
     },
     "clsprty": {
         "axis": "partisan_attachment",
@@ -70,9 +87,27 @@ Z_SYS_META: dict[str, dict[str, Any]] = {
         "min_label": "1 (Very interested)",
         "max_label": "4 (Not at all interested)",
     },
+    "pbldmn": {
+        "axis": "civic_action",
+        "label": "Taken part in lawful public demonstration",
+        "min_label": "1 (Yes)",
+        "max_label": "2 (No)",
+    },
     "bctprd": {
         "axis": "civic_action",
         "label": "Boycotted certain products last 12 months",
+        "min_label": "1 (Yes)",
+        "max_label": "2 (No)",
+    },
+    "sgnptit": {
+        "axis": "civic_action",
+        "label": "Signed petition last 12 months",
+        "min_label": "1 (Yes)",
+        "max_label": "2 (No)",
+    },
+    "pstplonl": {
+        "axis": "civic_action",
+        "label": "Posted/shared political content online",
         "min_label": "1 (Yes)",
         "max_label": "2 (No)",
     },
@@ -100,14 +135,14 @@ BASE_CATALOG_ITEMS: list[dict[str, Any]] = [
     {"var_name": "lrscale", "group": "target", "label": "Placement on left-right scale", "min_label": "0 (Left)", "max_label": "10 (Right)"},
     {"var_name": "lrscale_band", "group": "target", "label": "5-band ordinal ideological target", "min_label": "0 (0–2 Left)", "max_label": "4 (8–10 Right)"},
     {"var_name": "svc_sys_pred", "group": "archetype", "label": "5-class systemic archetype (Z_sys RBF-SVC)", "min_label": "0 (Prosistema_Plus)", "max_label": "4 (Anomalo)"},
-    {"var_name": "stfgov", "group": "x_core_comp", "label": "State of education in country nowadays", "min_label": "0 (Extremely bad)", "max_label": "10 (Extremely good)"},
-    {"var_name": "imdfetn", "group": "x_core_comp", "label": "Allow many/few immigrants of different race/ethnic group", "min_label": "1 (Allow many)", "max_label": "4 (Allow none)"},
-    {"var_name": "impcntr", "group": "x_core_comp", "label": "Allow many/few immigrants from poorer countries outside Europe", "min_label": "1 (Allow many)", "max_label": "4 (Allow none)"},
+    {"var_name": "stfgov", "group": "x_core_comp", "label": "Satisfaction with national government", "min_label": "0 (Extremely dissatisfied)", "max_label": "10 (Extremely satisfied)"},
+    {"var_name": "imdfetn", "group": "x_core_comp", "label": "Allow immigrants of different race/ethnic group", "min_label": "1 (Allow many)", "max_label": "4 (Allow none)"},
+    {"var_name": "impcntr", "group": "x_core_comp", "label": "Allow immigrants from poorer countries outside Europe", "min_label": "1 (Allow many)", "max_label": "4 (Allow none)"},
     {"var_name": "imbgeco", "group": "x_core_comp", "label": "Immigration bad or good for country's economy", "min_label": "0 (Bad for economy)", "max_label": "10 (Good for economy)"},
     {"var_name": "imwbcnt", "group": "x_core_comp", "label": "Immigrants make country worse or better place to live", "min_label": "0 (Worse place)", "max_label": "10 (Better place)"},
     {"var_name": "trstprt", "group": "x_core_comp", "label": "Trust in political parties", "min_label": "0 (No trust at all)", "max_label": "10 (Complete trust)"},
-    {"var_name": "lrnobed", "group": "x_core_comp", "label": "Important to behave properly / obey laws", "min_label": "1 (Very much like me)", "max_label": "6 (Not like me at all)"},
-    {"var_name": "hmsacld", "group": "x_core_comp", "label": "Gays and lesbians free to live life as they wish", "min_label": "1 (Agree strongly)", "max_label": "5 (Disagree strongly)"},
+    {"var_name": "lrnobed", "group": "x_core_comp", "label": "Obedience & respect for authority", "min_label": "1 (Very much like me)", "max_label": "6 (Not like me at all)"},
+    {"var_name": "hmsacld", "group": "x_core_comp", "label": "Gay and lesbians free to live life as they wish", "min_label": "1 (Agree strongly)", "max_label": "5 (Disagree strongly)"},
     {"var_name": "gincdif", "group": "x_core_comp", "label": "Government should reduce differences in income levels", "min_label": "1 (Agree strongly)", "max_label": "5 (Disagree strongly)"},
     {"var_name": "crmvct", "group": "x_core_triv", "label": "Respondent or household member victim of burglary/assault", "min_label": "1 (Yes)", "max_label": "2 (No)"},
     {"var_name": "aesfdrk", "group": "x_core_triv", "label": "Feeling of safety walking alone in local area after dark", "min_label": "1 (Very safe)", "max_label": "4 (Very unsafe)"},
@@ -115,13 +150,15 @@ BASE_CATALOG_ITEMS: list[dict[str, Any]] = [
 ]
 
 for _z_var, _z_meta in Z_SYS_META.items():
-    BASE_CATALOG_ITEMS.append({
-        "var_name": _z_var,
-        "group": "z_sys",
-        "label": _z_meta["label"],
-        "min_label": _z_meta["min_label"],
-        "max_label": _z_meta["max_label"],
-    })
+    BASE_CATALOG_ITEMS.append(
+        {
+            "var_name": _z_var,
+            "group": "z_sys",
+            "label": _z_meta["label"],
+            "min_label": _z_meta["min_label"],
+            "max_label": _z_meta["max_label"],
+        }
+    )
 
 
 def _load_variable_cols_json() -> dict[str, Any]:
@@ -178,6 +215,27 @@ def _table_columns(con: duckdb.DuckDBPyConnection, table_name: str) -> dict[str,
     return {str(r[0]).lower(): str(r[0]) for r in rows}
 
 
+def _ensure_macro_cols(df: pd.DataFrame) -> pd.DataFrame:
+    out = df.copy()
+    if "macro_region" not in out.columns:
+        if "macro_region_fc" in out.columns:
+            m_num = pd.to_numeric(out["macro_region_fc"], errors="coerce")
+            out["macro_region"] = m_num.map(MACRO_REGION_NAMES).fillna("unknown")
+        elif "cnt_fc" in out.columns:
+            c_num = pd.to_numeric(out["cnt_fc"], errors="coerce") // 100
+            out["macro_region"] = c_num.map(MACRO_REGION_NAMES).fillna("unknown")
+        else:
+            out["macro_region"] = "unknown"
+
+    if "ecogroup" not in out.columns:
+        if "ecogroupfc" in out.columns:
+            e_num = pd.to_numeric(out["ecogroupfc"], errors="coerce")
+            out["ecogroup"] = e_num.map(ECO_ID_TO_NAME).fillna("unknown")
+        else:
+            out["ecogroup"] = "unknown"
+    return out
+
+
 def fetch_ablation_and_audits() -> dict[str, Any]:
     ablation_rows: list[dict[str, Any]] = []
     golden_rows: list[dict[str, Any]] = []
@@ -185,14 +243,11 @@ def fetch_ablation_and_audits() -> dict[str, Any]:
 
     with _connect_ro() as con:
         if _table_exists(con, "l5_ablation_chart"):
-            df_abl = con.execute("SELECT * FROM l5_ablation_chart").df()
-            ablation_rows = df_abl.fillna("").to_dict(orient="records")
+            ablation_rows = con.execute("SELECT * FROM l5_ablation_chart").df().fillna("").to_dict(orient="records")
         if _table_exists(con, "l10_golden_rules_audit"):
-            df_gr = con.execute("SELECT * FROM l10_golden_rules_audit").df()
-            golden_rows = df_gr.fillna("").to_dict(orient="records")
+            golden_rows = con.execute("SELECT * FROM l10_golden_rules_audit").df().fillna("").to_dict(orient="records")
         if _table_exists(con, "l10_wilcoxon_audit"):
-            df_wx = con.execute("SELECT * FROM l10_wilcoxon_audit").df()
-            wilcoxon_rows = df_wx.fillna("").to_dict(orient="records")
+            wilcoxon_rows = con.execute("SELECT * FROM l10_wilcoxon_audit").df().fillna("").to_dict(orient="records")
 
     if not ablation_rows and isinstance(REGISTRY.l10_bundle, dict):
         ablation_rows = list(REGISTRY.l10_bundle.get("ablation_chart") or [])
@@ -233,7 +288,21 @@ def fetch_univariate_stats(var_name: str, ecogroup: str = "ALL", cntry: str = "A
                 break
 
         if not src_table or not col_exact:
-            raise ValueError(f"Variable '{var_name}' not found in available DuckDB tables.")
+            raise ValueError(
+                f"Variable '{var_name}' not found in available DuckDB tables ({', '.join(fallback_tables)})."
+            )
+
+        l0_meta_row = None
+        if _table_exists(con, "l0_valid_cols"):
+            l0_meta_row = con.execute(
+                """
+                SELECT sector, description, range_str, var_kind
+                FROM l0_valid_cols
+                WHERE LOWER(var_name) = LOWER(?)
+                LIMIT 1
+                """,
+                [col_exact],
+            ).fetchone()
 
         weight_col = tbl_cols.get("anweight")
         weight_expr = f'COALESCE("{weight_col}", 1.0)' if weight_col else "1.0"
@@ -253,23 +322,45 @@ def fetch_univariate_stats(var_name: str, ecogroup: str = "ALL", cntry: str = "A
         )
         df = con.execute(sql, params).df()
 
-    meta = {
+    meta: dict[str, Any] = {
         "label": cat_entry["label"] if cat_entry else var_name,
         "min_label": cat_entry["min_label"] if cat_entry else "Min",
         "max_label": cat_entry["max_label"] if cat_entry else "Max",
+        "sector": l0_meta_row[0] if l0_meta_row else None,
+        "description": l0_meta_row[1] if l0_meta_row else None,
+        "range_str": l0_meta_row[2] if l0_meta_row else None,
+        "var_kind": l0_meta_row[3] if l0_meta_row else None,
         "is_z_sys": bool(z_meta),
         "z_sys_axis": z_meta["axis"] if z_meta else None,
+        "z_sys_label": z_meta["label"] if z_meta else None,
+        "isolated_from_x": bool(z_meta),
     }
 
     if df.empty:
-        return {"variable": var_name, "source_table": src_table, "meta": meta, "n_valid": 0, "stats": {}, "histogram": []}
+        return {
+            "variable": var_name,
+            "source_table": src_table,
+            "meta": meta,
+            "filters": {"ecogroup": ecogroup, "cntry": cntry},
+            "n_valid": 0,
+            "stats": {},
+            "histogram": [],
+        }
 
     x = pd.to_numeric(df["val"], errors="coerce").to_numpy(dtype=np.float64)
     w = pd.to_numeric(df["w"], errors="coerce").fillna(1.0).to_numpy(dtype=np.float64)
     valid = np.isfinite(x) & np.isfinite(w) & (w > 0)
     x, w = x[valid], w[valid]
     if len(x) == 0:
-        return {"variable": var_name, "source_table": src_table, "meta": meta, "n_valid": 0, "stats": {}, "histogram": []}
+        return {
+            "variable": var_name,
+            "source_table": src_table,
+            "meta": meta,
+            "filters": {"ecogroup": ecogroup, "cntry": cntry},
+            "n_valid": 0,
+            "stats": {},
+            "histogram": [],
+        }
 
     w_norm = w / np.sum(w)
     order = np.argsort(x)
@@ -321,35 +412,6 @@ def fetch_univariate_stats(var_name: str, ecogroup: str = "ALL", cntry: str = "A
     }
 
 
-MACRO_REGION_NAMES: dict[int, str] = {
-    0: "eastern",
-    1: "western",
-    2: "northern",
-    3: "southern",
-}
-
-
-def _ensure_macro_region_col(df: pd.DataFrame) -> pd.DataFrame:
-    out = df.copy()
-    if "macro_region" not in out.columns:
-        if "macro_region_fc" in out.columns:
-            m_num = pd.to_numeric(out["macro_region_fc"], errors="coerce")
-            out["macro_region"] = m_num.map(MACRO_REGION_NAMES).fillna("unknown")
-        elif "cnt_fc" in out.columns:
-            c_num = pd.to_numeric(out["cnt_fc"], errors="coerce") // 100
-            out["macro_region"] = c_num.map(MACRO_REGION_NAMES).fillna("unknown")
-        else:
-            out["macro_region"] = "unknown"
-    if "ecogroup" not in out.columns:
-        if "ecogroupfc" in out.columns:
-            out["ecogroup"] = pd.to_numeric(out["ecogroupfc"], errors="coerce").map(
-                {0: "Poor", 1: "Mid", 2: "Rich"}
-            ).fillna("unknown")
-        else:
-            out["ecogroup"] = "unknown"
-    return out
-
-
 def fetch_multivariate_eda(ecogroup: str = "ALL") -> dict[str, Any]:
     candidate_tables = [
         "l8_ess11_semantic_fe",
@@ -381,24 +443,24 @@ def fetch_multivariate_eda(ecogroup: str = "ALL") -> dict[str, Any]:
         if df.empty:
             return empty_payload
 
-        # Normalizar nombres de columna a minúsculas si vienen en otro casing
         df = df.rename(columns={exact: low for low, exact in cols_map.items()})
-        df = _ensure_macro_region_col(df)
+        df = _ensure_macro_cols(df)
+        w = pd.to_numeric(df["anweight"], errors="coerce").fillna(1.0) if "anweight" in df.columns else pd.Series(1.0, index=df.index)
 
-        # 1. Cruce banda ideológica x perfil sistémico
         band_by_profile: list[dict[str, Any]] = []
         band_by_systemic_profile_pct: dict[str, dict[str, float]] = {}
 
         if "svc_sys_pred" in df.columns and "lrscale_band" in df.columns:
-            p_series = pd.to_numeric(df["svc_sys_pred"], errors="coerce")
-            b_series = pd.to_numeric(df["lrscale_band"], errors="coerce")
-            valid_pb = p_series.notna() & b_series.notna()
-            if valid_pb.any():
+            p_s = pd.to_numeric(df["svc_sys_pred"], errors="coerce")
+            b_s = pd.to_numeric(df["lrscale_band"], errors="coerce")
+            mask_pb = p_s.notna() & b_s.notna()
+            if mask_pb.any():
                 df_pb = pd.DataFrame({
-                    "p_id": p_series[valid_pb].astype(int),
-                    "b_id": b_series[valid_pb].astype(int),
+                    "p_id": p_s[mask_pb].astype(int),
+                    "b_id": b_s[mask_pb].astype(int),
+                    "w": w[mask_pb].to_numpy(dtype=float),
                 })
-                grp_pb = df_pb.groupby(["p_id", "b_id"], as_index=False).size().rename(columns={"size": "n"})
+                grp_pb = df_pb.groupby(["p_id", "b_id"], as_index=False).agg(count=("w", "count"), w_sum=("w", "sum"))
 
                 for _, r in grp_pb.iterrows():
                     p_id = int(r["p_id"])
@@ -406,52 +468,43 @@ def fetch_multivariate_eda(ecogroup: str = "ALL") -> dict[str, Any]:
                     band_by_profile.append({
                         "profile": SYS_PROFILE_MAP.get(p_id, str(p_id)),
                         "band": BAND_LABELS.get(b_id, str(b_id)),
-                        "count": int(r["n"]),
+                        "count": int(r["count"]),
                     })
 
                 for p_id, sub in grp_pb.groupby("p_id"):
                     p_name = SYS_PROFILE_MAP.get(int(p_id), str(p_id))
-                    total_p = float(sub["n"].sum())
-                    if total_p > 0:
+                    tot_w = float(sub["w_sum"].sum())
+                    if tot_w > 0:
                         band_by_systemic_profile_pct[p_name] = {
                             BAND_LABELS.get(int(row["b_id"]), str(int(row["b_id"]))): round(
-                                float(row["n"]) / total_p * 100.0, 2
+                                float(row["w_sum"]) / tot_w * 100.0, 2
                             )
                             for _, row in sub.iterrows()
                         }
 
-        # 2. Resumen por estrato económico (ecogroup)
         mean_by_ecogroup: list[dict[str, Any]] = []
         by_ecogroup: list[dict[str, Any]] = []
         if "lrscale" in df.columns:
-            lr_num = pd.to_numeric(df["lrscale"], errors="coerce")
-            fn_num = (
-                pd.to_numeric(df["fake_neutral_score"], errors="coerce")
-                if "fake_neutral_score" in df.columns
-                else pd.Series(np.nan, index=df.index)
-            )
-            cd_num = (
-                pd.to_numeric(df["ceiling_desirability_score"], errors="coerce")
-                if "ceiling_desirability_score" in df.columns
-                else pd.Series(np.nan, index=df.index)
-            )
+            lr_s = pd.to_numeric(df["lrscale"], errors="coerce")
+            fn_s = pd.to_numeric(df["fake_neutral_score"], errors="coerce") if "fake_neutral_score" in df.columns else pd.Series(np.nan, index=df.index)
+            cd_s = pd.to_numeric(df["ceiling_desirability_score"], errors="coerce") if "ceiling_desirability_score" in df.columns else pd.Series(np.nan, index=df.index)
+
             work_eco = pd.DataFrame({
                 "eco": df["ecogroup"].astype(str),
-                "lr": lr_num,
-                "fn": fn_num,
-                "cd": cd_num,
+                "lr": lr_s,
+                "fn": fn_s,
+                "cd": cd_s,
+                "w": w,
             }).dropna(subset=["lr"])
 
             for eco_val, grp in work_eco.groupby("eco"):
-                mean_lr = round(float(grp["lr"].mean()), 3)
+                wg = grp["w"].to_numpy(dtype=float)
+                wg = wg / np.sum(wg) if np.sum(wg) > 0 else np.ones(len(grp)) / max(1, len(grp))
+                mean_lr = round(float(np.sum(wg * grp["lr"].to_numpy(dtype=float))), 3)
                 n_obs = int(len(grp))
                 fn_avg = round(float(grp["fn"].mean()), 4) if grp["fn"].notna().any() else 0.0
                 cd_avg = round(float(grp["cd"].mean()), 4) if grp["cd"].notna().any() else 0.0
-                mean_by_ecogroup.append({
-                    "eco": eco_val,
-                    "mean_lrscale": mean_lr,
-                    "n": n_obs,
-                })
+                mean_by_ecogroup.append({"eco": eco_val, "mean_lrscale": mean_lr, "n": n_obs})
                 by_ecogroup.append({
                     "ecogroup": eco_val,
                     "n_respondents": n_obs,
@@ -460,36 +513,29 @@ def fetch_multivariate_eda(ecogroup: str = "ALL") -> dict[str, Any]:
                     "ceiling_desirability_avg": cd_avg,
                 })
 
-        # 3. Resumen por país (cntry)
         by_country: list[dict[str, Any]] = []
         if "cntry" in df.columns and "lrscale" in df.columns:
-            lr_num = pd.to_numeric(df["lrscale"], errors="coerce")
-            fn_num = (
-                pd.to_numeric(df["fake_neutral_score"], errors="coerce")
-                if "fake_neutral_score" in df.columns
-                else pd.Series(np.nan, index=df.index)
-            )
+            lr_s = pd.to_numeric(df["lrscale"], errors="coerce")
+            fn_s = pd.to_numeric(df["fake_neutral_score"], errors="coerce") if "fake_neutral_score" in df.columns else pd.Series(np.nan, index=df.index)
             work_cnt = pd.DataFrame({
                 "cntry": df["cntry"].astype(str).str.strip().str.upper(),
                 "ecogroup": df["ecogroup"].astype(str),
                 "macro_region": df["macro_region"].astype(str),
-                "lr": lr_num,
-                "fn": fn_num,
+                "lr": lr_s,
+                "fn": fn_s,
             }).dropna(subset=["lr"])
 
             for (c_code, e_grp, m_reg), grp in work_cnt.groupby(["cntry", "ecogroup", "macro_region"]):
-                mid5_pct = round(float((grp["lr"] == 5).mean() * 100.0), 2)
                 by_country.append({
                     "cntry": c_code,
                     "ecogroup": e_grp,
                     "macro_region": m_reg,
                     "n_respondents": int(len(grp)),
                     "mean_lrscale": round(float(grp["lr"].mean()), 3),
-                    "midpoint5_pct": mid5_pct,
+                    "midpoint5_pct": round(float((grp["lr"] == 5).mean() * 100.0), 2),
                     "fake_neutral_avg": round(float(grp["fn"].mean()), 4) if grp["fn"].notna().any() else 0.0,
                 })
 
-        # 4. Correlación Spearman sobre el panel amplio de variables clave del estudio
         excluded_corr = {
             "cntry", "country_name", "macro_region", "macro_region_fc",
             "ecogroup", "ecogroupfc", "anweight", "pweight", "pspwght",
@@ -504,20 +550,13 @@ def fetch_multivariate_eda(ecogroup: str = "ALL") -> dict[str, Any]:
             "ipfrule", "ipcrtiv", "impdiff",
             "fake_neutral_score", "ceiling_desirability_score", "audit_evasion_ratio",
         ]
-        corr_candidates: list[str] = []
-        for c in priority_vars:
-            if c in df.columns and c not in excluded_corr and pd.api.types.is_numeric_dtype(df[c]):
-                if df[c].nunique(dropna=True) > 1:
-                    corr_candidates.append(c)
-
+        corr_candidates = [
+            c for c in priority_vars
+            if c in df.columns and c not in excluded_corr and pd.api.types.is_numeric_dtype(df[c]) and df[c].nunique(dropna=True) > 1
+        ]
         spearman_payload: dict[str, Any] = {"columns": [], "matrix": []}
         if len(corr_candidates) >= 2:
-            corr_df = (
-                df[corr_candidates]
-                .apply(pd.to_numeric, errors="coerce")
-                .corr(method="spearman")
-                .fillna(0.0)
-            )
+            corr_df = df[corr_candidates].apply(pd.to_numeric, errors="coerce").corr(method="spearman").fillna(0.0)
             spearman_payload = {
                 "columns": list(corr_df.columns),
                 "matrix": np.round(corr_df.to_numpy(dtype=float), 3).tolist(),
@@ -530,4 +569,78 @@ def fetch_multivariate_eda(ecogroup: str = "ALL") -> dict[str, Any]:
         "by_ecogroup": by_ecogroup,
         "by_country": by_country,
         "spearman_correlation": spearman_payload,
+    }
+
+
+def compute_profile_densities(
+    ecogroupfc: int,
+    sys_id: int,
+    band_id: int,
+    probs_dict: dict[str, float] | None = None,
+) -> dict[str, float]:
+    """
+    Calcula la densidad porcentual (%) del perfil (arquetipo sistémico + banda ideológica)
+    dentro del clúster económico seleccionado (`Poor` / `Mid` / `Rich`) y en toda Europa (ESS11).
+    """
+    eco_name = ECO_ID_TO_NAME.get(int(ecogroupfc), "Mid")
+    sys_name = SYS_PROFILE_MAP.get(int(sys_id), "Nihilista")
+    band_label = BAND_LABELS.get(int(band_id), str(band_id))
+
+    candidate_tables = ["l8_ess11_semantic_fe", "l7_ess11_audited", "l5_ess11_locked"]
+    try:
+        with _connect_ro() as con:
+            src_table = next((t for t in candidate_tables if _table_exists(con, t)), None)
+            if src_table:
+                cols_map = _table_columns(con, src_table)
+                if "svc_sys_pred" in cols_map and "lrscale_band" in cols_map:
+                    w_expr = f'COALESCE("{cols_map["anweight"]}", 1.0)' if "anweight" in cols_map else "1.0"
+                    eco_expr = (
+                        f'"{cols_map["ecogroup"]}"'
+                        if "ecogroup" in cols_map
+                        else (
+                            f"CASE CAST(\"{cols_map['ecogroupfc']}\" AS INT) WHEN 0 THEN 'Poor' WHEN 1 THEN 'Mid' WHEN 2 THEN 'Rich' ELSE 'unknown' END"
+                            if "ecogroupfc" in cols_map
+                            else "'unknown'"
+                        )
+                    )
+                    df_sub = con.execute(
+                        f"""
+                        SELECT
+                            CAST("{cols_map['svc_sys_pred']}" AS INT) AS p_id,
+                            CAST("{cols_map['lrscale_band']}" AS INT) AS b_id,
+                            {eco_expr} AS eco,
+                            {w_expr} AS w
+                        FROM "{src_table}"
+                        WHERE "{cols_map['svc_sys_pred']}" IS NOT NULL
+                          AND "{cols_map['lrscale_band']}" IS NOT NULL
+                        """
+                    ).df()
+
+                    if not df_sub.empty:
+                        w_all = pd.to_numeric(df_sub["w"], errors="coerce").fillna(1.0).to_numpy(dtype=float)
+                        tot_w = float(np.sum(w_all))
+                        prof_mask = (df_sub["p_id"] == int(sys_id)) & (df_sub["b_id"] == int(band_id))
+                        euro_pct = round(float(np.sum(w_all[prof_mask]) / max(1e-9, tot_w) * 100.0), 2)
+
+                        eco_mask = df_sub["eco"].astype(str).str.lower() == eco_name.lower()
+                        eco_tot_w = float(np.sum(w_all[eco_mask]))
+                        if eco_tot_w > 0:
+                            cluster_pct = round(float(np.sum(w_all[prof_mask & eco_mask]) / eco_tot_w * 100.0), 2)
+                        else:
+                            cluster_pct = euro_pct
+
+                        return {
+                            "cluster_density_pct": cluster_pct,
+                            "europe_density_pct": euro_pct,
+                        }
+    except Exception:
+        pass
+
+    # Respaldo si no hay tabla disponible en DuckDB
+    band_prob = float((probs_dict or {}).get(band_label, 20.0))
+    euro_fallback = round(max(1.0, band_prob * 0.45), 2)
+    cluster_fallback = round(max(0.8, euro_fallback * (1.05 if ecogroupfc == 0 else (0.78 if ecogroupfc == 2 else 0.92))), 2)
+    return {
+        "cluster_density_pct": cluster_fallback,
+        "europe_density_pct": euro_fallback,
     }

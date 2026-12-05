@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import os
 import re
 import sys
@@ -11,9 +12,31 @@ import joblib
 
 # Resolver raíz del repositorio (/DataScienceCourse) desde src/apps_dash/project/services/
 ROOT = Path(__file__).resolve().parents[4]
+PROJECT_DIR = Path(__file__).resolve().parents[1]
 SRC_DIR = ROOT / "src"
-if str(SRC_DIR) not in sys.path:
-    sys.path.insert(0, str(SRC_DIR))
+
+for _path in (SRC_DIR, PROJECT_DIR):
+    if _path.exists() and str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
+
+# Registrar el coordinador de pipeline ANTES de deserializar bundles .joblib
+_REPO_PIPELINE = ROOT / "src" / "steps" / "ess11_pipeline.py"
+_LOCAL_PIPELINE = Path(__file__).resolve().parent / "ess11_pipeline.py"
+
+try:
+    import steps.ess11_pipeline  # noqa: F401
+except ImportError:
+    if _REPO_PIPELINE.exists():
+        spec = importlib.util.spec_from_file_location("steps.ess11_pipeline", _REPO_PIPELINE)
+    elif _LOCAL_PIPELINE.exists():
+        spec = importlib.util.spec_from_file_location("steps.ess11_pipeline", _LOCAL_PIPELINE)
+    else:
+        spec = None
+
+    if spec and spec.loader:
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["steps.ess11_pipeline"] = mod
+        spec.loader.exec_module(mod)
 
 try:
     from paths import setup_workspace
@@ -22,27 +45,41 @@ try:
     TEMP_DIR = PATHS["TABLES"]
     MODELS_DIR = PATHS.get("MODELS", ROOT / "persisted" / "models")
 except ImportError:
-    BASE_CACHE = Path(__file__).resolve().parents[1] / ".cache_artifacts"
+    BASE_CACHE = PROJECT_DIR / ".cache_artifacts"
     TEMP_DIR = BASE_CACHE / "tables"
     MODELS_DIR = BASE_CACHE / "models"
-
-# Importar el módulo coordinador para que joblib resuelva las clases del pipeline en unpickle
-try:
-    import steps.ess11_pipeline  # noqa: F401
-except ImportError:
-    local_pipeline_mod = Path(__file__).resolve().parent / "ess11_pipeline.py"
-    if local_pipeline_mod.exists():
-        import importlib.util
-
-        spec = importlib.util.spec_from_file_location("steps.ess11_pipeline", local_pipeline_mod)
-        if spec and spec.loader:
-            mod = importlib.util.module_from_spec(spec)
-            sys.modules["steps.ess11_pipeline"] = mod
-            spec.loader.exec_module(mod)
 
 DEFAULT_HF_BASE_URL = "https://huggingface.co/datasets/JBG89Spain/ESS11Project/resolve/main"
 ARTIFACT_BASE_URL = os.getenv("ARTIFACT_BASE_URL", DEFAULT_HF_BASE_URL).rstrip("/")
 FORCE_REMOTE = os.getenv("FORCE_REMOTE_ARTIFACTS", "0") == "1"
+
+SYNTHESIS_REMOTE_REL = "docs/S6.0_SYNTHESIS.md"
+SYNTHESIS_REMOTE_URL = f"{ARTIFACT_BASE_URL}/{SYNTHESIS_REMOTE_REL}"
+SYNTHESIS_CACHE_PATH = PROJECT_DIR / ".cache_artifacts" / "docs" / "S6.0_SYNTHESIS.md"
+SYNTHESIS_LOCAL_CANDIDATES = [
+    PROJECT_DIR / "docs" / "S6.0_SYNTHESIS.md",
+    PROJECT_DIR / "S6.0_SYNTHESIS.md",
+    ROOT / "docs" / "S6.0_SYNTHESIS.md",
+    ROOT / "notebooks" / "S6.0_SYNTHESIS.md",
+    TEMP_DIR / "S6.0_SYNTHESIS.md",
+    SYNTHESIS_CACHE_PATH,
+]
+
+BLOCK_0_INTRO_SECTION: dict[str, str] = {
+    "id": "0_research_objective_semantic_theory_h0_ceiling",
+    "title": "0. Research Objective, Semantic Theory & Empirical ~0.72 ROC-AUC Ceiling",
+    "markdown": (
+        "- **Research Goal:** Approximate individual ideological self-placement (`lrscale` / 5-band `lrscale_band`) across 30 European "
+        "countries ($N = 42,627$) and uncover latent systemic archetypes using European Social Survey (ESS11) micro-attitudes, "
+        "response-pattern diagnostics, and semantic separation between evaluative attitudes (`_comp`), material/biographical anchors "
+        "(`_triv`), and systemic legitimacy (`Z_sys`).\n"
+        "- **Empirical Ceiling (~0.72 ROC-AUC Context):** Under strict country-grouped cross-validation (`StratifiedGroupKFold` by "
+        "`cntry`, zero geographic leakage), without direct party/vote predictors, and with **32.29%** of respondents clustering at "
+        "midpoint `5`, cross-national ESS ideology modeling faces a practical empirical ceiling around **~0.70–0.72 ROC-AUC** "
+        "(with pure micro-attitudinal and semantic-dissonance models reaching **0.6708 ROC-AUC** and **0.3377 F1-Macro** in our "
+        "pruned 32-feature `XGBoost_MultiSoftprob` across 9/9 folds, Wilcoxon $p = 0.0020$)."
+    ),
+}
 
 
 def resolve_artifact(local_path: Path, remote_rel_path: str) -> Path:
@@ -69,7 +106,64 @@ def resolve_artifact(local_path: Path, remote_rel_path: str) -> Path:
     return local_path
 
 
-MD_SYNTHESIS_PATH = ROOT / "notebooks" / "S6.0_SYNTHESIS.md"
+def _download_synthesis_md(dest_path: Path, remote_url: str = SYNTHESIS_REMOTE_URL, timeout: int = 15) -> Path | None:
+    try:
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = dest_path.with_suffix(".md.tmp")
+        req = urllib.request.Request(remote_url, headers={"User-Agent": "ESS11-App/1.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            content = resp.read()
+        if not content or len(content) < 50:
+            return None
+        tmp_path.write_bytes(content)
+        tmp_path.replace(dest_path)
+        return dest_path
+    except Exception as exc:
+        print(f"[WARN] Could not download {remote_url}: {exc}")
+        return None
+
+
+def load_synthesis_markdown() -> str:
+    if not FORCE_REMOTE:
+        local_hit = next(
+            (p for p in SYNTHESIS_LOCAL_CANDIDATES if p.exists() and p.stat().st_size > 0),
+            None,
+        )
+        if local_hit is not None:
+            return local_hit.read_text(encoding="utf-8")
+
+    try:
+        resolved = resolve_artifact(SYNTHESIS_CACHE_PATH, SYNTHESIS_REMOTE_REL)
+        if resolved and Path(resolved).exists() and Path(resolved).stat().st_size > 0:
+            return Path(resolved).read_text(encoding="utf-8")
+    except Exception:
+        pass
+
+    downloaded = _download_synthesis_md(SYNTHESIS_CACHE_PATH, SYNTHESIS_REMOTE_URL)
+    if downloaded is not None and downloaded.exists():
+        return downloaded.read_text(encoding="utf-8")
+
+    return ""
+
+
+def _parse_synthesis_sections(raw_md: str) -> list[dict[str, str]]:
+    sections: list[dict[str, str]] = []
+    for idx, chunk in enumerate(re.split(r"(?m)^###\s+", raw_md)):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        lines = chunk.splitlines()
+        title = lines[0].strip()
+        body = "\n".join(lines[1:]).strip()
+        slug = re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_") or f"sec_{idx}"
+        sections.append({"id": slug, "title": title, "markdown": body})
+
+    if not sections:
+        return [BLOCK_0_INTRO_SECTION]
+
+    has_intro = any(s["title"].strip().startswith("0.") for s in sections)
+    return sections if has_intro else [BLOCK_0_INTRO_SECTION, *sections]
+
 
 _LOCAL_FULL_DB = TEMP_DIR / "ess11.duckdb"
 _LOCAL_SERVING_DB = TEMP_DIR / "ess11_serving.duckdb"
@@ -106,7 +200,7 @@ class ArtifactRegistry:
         self.l10_bundle: dict[str, Any] = (
             joblib.load(L10_BUNDLE_PATH) if L10_BUNDLE_PATH.exists() else {}
         )
-        self.pipeline = self.l10_bundle.get("pipeline") or self.l10_bundle.get("pipeline_wrapper")
+        self.pipeline = self.l10_bundle.get("pipeline_wrapper") or self.l10_bundle.get("pipeline")
         self.ts_dicts: dict[str, Any] = (
             joblib.load(TS_DICTS_PATH) if TS_DICTS_PATH.exists() else {}
         )
@@ -115,20 +209,8 @@ class ArtifactRegistry:
         )
 
     def get_synthesis_sections(self) -> list[dict[str, str]]:
-        if not MD_SYNTHESIS_PATH.exists():
-            return []
-        raw_md = MD_SYNTHESIS_PATH.read_text(encoding="utf-8")
-        sections: list[dict[str, str]] = []
-        for idx, chunk in enumerate(re.split(r"(?m)^###\s+", raw_md)):
-            chunk = chunk.strip()
-            if not chunk:
-                continue
-            lines = chunk.splitlines()
-            title = lines[0].strip()
-            body = "\n".join(lines[1:]).strip()
-            slug = re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_") or f"sec_{idx}"
-            sections.append({"id": slug, "title": title, "markdown": body})
-        return sections
+        raw_md = load_synthesis_markdown()
+        return _parse_synthesis_sections(raw_md)
 
     def get_timeseries_payload(self) -> dict[str, Any]:
         d = self.ts_dicts or {}
