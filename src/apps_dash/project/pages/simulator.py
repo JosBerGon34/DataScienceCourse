@@ -730,7 +730,7 @@ def layout() -> html.Div:
                                                         className="small fw-bold text-warning mb-1",
                                                     ),
                                                     html.Div(
-                                                        f"Target endpoint: {FASTAPI_PROFILE_URL}",
+                                                        "Funnel service: Remote endpoint configured via environment",
                                                         className="text-muted mb-2 font-monospace",
                                                         style={"fontSize": "10px", "wordBreak": "break-all"},
                                                     ),
@@ -1550,13 +1550,28 @@ def send_payload_to_fastapi(_n_clicks: int, preview_txt: str | None):
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with request.urlopen(req, timeout=4) as resp:
-            body = resp.read().decode("utf-8")
-            return dbc.Alert(f"Sent ({resp.status}): {body[:160]}", color="success", className="py-1 px-2 mb-0")
-    except error.URLError as exc:
+        with request.urlopen(req, timeout=15) as resp:
+            if 200 <= resp.status < 300:
+                return dbc.Alert(
+                    f"Sent ({resp.status}) — Profile package accepted.",
+                    color="success",
+                    className="py-1 px-2 mb-0",
+                )
+            return dbc.Alert(
+                f"Unexpected response ({resp.status}). Wait ~15s if Render API is waking up and retry.",
+                color="warning",
+                className="py-1 px-2 mb-0",
+            )
+    except error.URLError:
         return dbc.Alert(
-            f"FastAPI unreachable ({FASTAPI_PROFILE_URL}): {exc.reason}. JSON ready for download.",
+            "Wait Render API (~15s wake-up) or check connection. JSON ready for download.",
             color="secondary",
+            className="py-1 px-2 mb-0",
+        )
+    except Exception:
+        return dbc.Alert(
+            "Wait Render API (~15s) and retry. JSON ready for download.",
+            color="danger",
             className="py-1 px-2 mb-0",
         )
     except Exception as exc:
