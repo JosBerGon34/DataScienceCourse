@@ -1543,6 +1543,17 @@ def download_payload_json(_n_clicks: int, preview_txt: str | None):
 def send_payload_to_fastapi(_n_clicks: int, preview_txt: str | None):
     if not preview_txt:
         return dbc.Alert("No payload generated yet.", color="warning", className="py-1 px-2 mb-0")
+
+    def _health_reachable(timeout_sec: float = 4.0) -> bool:
+        base_url = FASTAPI_PROFILE_URL.rsplit("/api/v1/profile-package", 1)[0].rstrip("/")
+        health_url = f"{base_url}/health"
+        try:
+            h_req = request.Request(health_url, method="GET")
+            with request.urlopen(h_req, timeout=timeout_sec) as h_resp:
+                return 200 <= h_resp.status < 300
+        except Exception:
+            return False
+
     try:
         req = request.Request(
             FASTAPI_PROFILE_URL,
@@ -1553,18 +1564,27 @@ def send_payload_to_fastapi(_n_clicks: int, preview_txt: str | None):
         with request.urlopen(req, timeout=15) as resp:
             if 200 <= resp.status < 300:
                 return dbc.Alert(
-                    f"Sent ({resp.status}) — Profile package accepted.",
+                    f"Sent ({resp.status}) — Connectivity confirmed.",
                     color="success",
                     className="py-1 px-2 mb-0",
                 )
+            reachable = _health_reachable()
+            msg = (
+                f"POST returned {resp.status}, but /health is reachable. Retry sending JSON."
+                if reachable
+                else f"POST returned {resp.status}; /health unreachable — wait Render API (~15s) and retry."
+            )
+            return dbc.Alert(msg, color="warning", className="py-1 px-2 mb-0")
+    except Exception:
+        reachable = _health_reachable()
+        if reachable:
             return dbc.Alert(
-                f"Unexpected response ({resp.status}). Wait ~15s if Render API is waking up and retry.",
-                color="warning",
+                "API is awake (/health OK), but POST timed out/failed. Retry sending (JSON ready).",
+                color="info",
                 className="py-1 px-2 mb-0",
             )
-    except error.URLError:
         return dbc.Alert(
-            "Wait Render API (~15s wake-up) or check connection. JSON ready for download.",
+            "API unreachable (/health down) — wait Render API (~15s) and retry. JSON ready for download.",
             color="secondary",
             className="py-1 px-2 mb-0",
         )
