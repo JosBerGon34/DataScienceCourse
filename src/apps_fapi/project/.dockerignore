@@ -1,0 +1,38 @@
+# Entornos virtuales, cachés y compilados
+.venv*/
+venv*/
+env/
+__pycache__/
+*.py[cod]
+*.so
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Secretos y configuraciones locales
+.env
+.env.*
+!.env.example
+*.cfg
+*.log
+
+# Datos pesados, bases de datos y artefactos locales
+*.db
+*.sqlite
+*.sqlite3
+*.duckdb*
+*.csv
+*.sav
+*.parquet
+*.pkl
+*.joblib
+temp/
+.pw-browsers/
+
+# Control de versiones, editores y documentación
+.git/
+.gitignore
+.github/
+.vscode/
+.idea/
+*.md
