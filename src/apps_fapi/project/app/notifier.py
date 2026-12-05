@@ -103,6 +103,7 @@ def send_profile_email(recipient_email: str, package: dict[str, Any]) -> bool:
         or "no-reply@example.org"
     )
     use_tls = _parse_bool_env("SMTP_USE_TLS", default=True)
+    timeout_sec = _parse_port_env("SMTP_TIMEOUT", default=15)
 
     if not smtp_host:
         logger.warning("SMTP_HOST is not configured; skipping live email send (target=%s)", masked_recipient)
@@ -115,12 +116,18 @@ def send_profile_email(recipient_email: str, package: dict[str, Any]) -> bool:
     msg.set_content(body_text)
 
     try:
-        with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as server:
-            if use_tls:
-                server.starttls()
-            if smtp_user and smtp_password:
-                server.login(smtp_user, smtp_password)
-            server.send_message(msg)
+        if smtp_port == 465:
+            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=timeout_sec) as server:
+                if smtp_user and smtp_password:
+                    server.login(smtp_user, smtp_password)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=timeout_sec) as server:
+                if use_tls:
+                    server.starttls()
+                if smtp_user and smtp_password:
+                    server.login(smtp_user, smtp_password)
+                server.send_message(msg)
         logger.info("Profile digest email dispatched via SMTP (target=%s)", masked_recipient)
         return True
     except Exception as exc:
