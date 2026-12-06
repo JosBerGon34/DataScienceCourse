@@ -1,11 +1,21 @@
-# src/steps/ess11_pipeline.py
+#!/usr/bin/env python3
 from __future__ import annotations
 
+import json
+import os
+import sys
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
+
+import duckdb
+import joblib
 import numpy as np
 import pandas as pd
 from scipy.special import expit
 from sklearn.base import BaseEstimator, ClassifierMixin, TransformerMixin
+from sklearn.calibration import CalibratedClassifierCV
 from sklearn.neighbors import NearestNeighbors
 from sklearn.preprocessing import RobustScaler
 from sklearn.svm import SVC
@@ -34,6 +44,12 @@ X_COMP_CORE = [
 ]
 X_TRIV_CORE = ["crmvct", "aesfdrk", "health"]
 
+Z_SYS_DEFAULT_COLS = [
+    "stfdem", "trstlgl", "psppsgva", "psppipla",
+    "vote", "clsprty", "polintr", "bctprd",
+    "ipfrule", "ipcrtiv", "impdiff",
+]
+
 SYS_NAMES: dict[int, str] = {
     0: "Prosistema_Plus",
     1: "Prosistema_Minus",
@@ -58,6 +74,26 @@ ARCHETYPE_CENTROIDS = np.array(
         [0.20, 0.20, 0.20, 0.20,  0.00, 1.00, 0.85, 1.00,  0.20, 0.15, 0.15],
     ],
     dtype=np.float64,
+)
+
+DEFAULT_STAGING_HF_BASE = os.getenv(
+    "ESS11_STAGING_HF_BASE",
+    "https://huggingface.co/datasets/JBG89Spain/ESSsurveys.sav/resolve/main",
+).rstrip("/")
+
+STAGING_ASSETS = (
+    "ESSCodebook.html",
+    "valid_cols.json",
+    "blacklist.json",
+    "ESSproject.csv",
+)
+
+RAW_CLEANUP_TARGETS = (
+    "ESSproject.csv",
+    "ESSproject.csv.part",
+    "ESSproject_raw.csv",
+    "ess11_raw_slice.parquet",
+    "l1_checkpoint.json",
 )
 
 
@@ -144,7 +180,6 @@ class FoldSafeHotDeckImputer(BaseEstimator, TransformerMixin):
                     chosen_donor = donors[rng.choice(neighbor_indices[r_local])]
                     X_out[r_global, miss_j] = chosen_donor[miss_j]
 
-        # Final safety pass with medians if any non-finite value remains
         still_na = ~np.isfinite(X_out)
         if still_na.any():
             r_idx, c_idx = np.where(still_na)
@@ -188,13 +223,25 @@ class ArchetypeSystemicSVC(BaseEstimator, ClassifierMixin):
         else:
             Z_fit, y_fit = Z, labels
 
-        self.svc_ = SVC(
+        base_svc = SVC(
             C=self.c_val,
             kernel="rbf",
             class_weight="balanced",
-            probability=True,
             random_state=self.random_state,
         )
+        unique_counts = np.bincount(y_fit[y_fit >= 0]) if len(y_fit) > 0 else np.array([])
+        min_cls_n = int(unique_counts[unique_counts > 0].min()) if len(unique_counts[unique_counts > 0]) > 0 else 0
+        if min_cls_n >= 2:
+            cv_folds = min(3, min_cls_n)
+            self.svc_ = CalibratedClassifierCV(estimator=base_svc, cv=cv_folds, ensemble=False)
+        else:
+            self.svc_ = SVC(
+                C=self.c_val,
+                kernel="rbf",
+                class_weight="balanced",
+                probability=True,
+                random_state=self.random_state,
+            )
         self.svc_.fit(Z_fit, y_fit)
         return self
 
@@ -423,3 +470,321 @@ class ESS11IdeologySystemicPipeline(BaseEstimator, ClassifierMixin):
         out["fake_neutral_score"] = X_full["fake_neutral_score"].round(4)
         out["ceiling_desirability_score"] = X_full["ceiling_desirability_score"].round(4)
         return out
+
+
+def _flatten_valid_cols(valid_cols: Any) -> dict[str, dict[str, Any]]:
+    """Flattens sector-nested or flat valid_cols contracts into {var_name: meta_dict}."""
+    flat: dict[str, dict[str, Any]] = {}
+    if isinstance(valid_cols, dict) and valid_cols:
+        is_nested = all(isinstance(v, dict) and "description" not in v for v in valid_cols.values())
+        if is_nested:
+            for sector, vars_dict in valid_cols.items():
+                if isinstance(vars_dict, dict):
+                    for var_name, meta in vars_dict.items():
+                        entry = dict(meta) if isinstance(meta, dict) else {}
+                        entry.setdefault("sector", sector)
+                        flat[str(var_name)] = entry
+        else:
+            for var_name, meta in valid_cols.items():
+                flat[str(var_name)] = dict(meta) if isinstance(meta, dict) else {}
+    elif isinstance(valid_cols, list):
+        for var_name in valid_cols:
+            flat[str(var_name)] = {}
+    return flat
+
+
+def run_full_pipeline(
+    project_root: Path | None = None,
+    n_splits: int = 9,
+    random_state: int = 42,
+) -> dict[str, Any]:
+    """Executes sequential pipeline prioritizing existing files in ./temp."""
+    from steps.s0_ingestion_l0_l1 import load_l0_contract
+    from steps.s1_0_macrodata_l2 import MACRO_REGION_MAP, load_l2_dictionaries, patch_and_harmonize_eco
+    from steps.s1_1_economic_clusters_l3 import assign_balanced_economic_tiers, sync_eco_json_tiers
+    from steps.s4_semantic_fe_l8 import run_step4_semantic_fe_l8
+    from steps.s5_modeling_and_audit_l9_l10 import run_step5_modeling_and_audit_l9_l10
+
+    root = Path(project_root) if project_root is not None else Path(__file__).resolve().parents[2]
+    temp_dir = root / "temp"
+    models_dir = root / "persisted" / "models"
+    db_path = temp_dir / "ess11.duckdb"
+    var_dict_path = temp_dir / "variable_cols.json"
+    raw_csv_path = temp_dir / "ESSproject.csv"
+
+    # 1. L0: prioriza valid_cols.json y blacklist.json en ./temp
+    l0 = load_l0_contract(temp_dir)
+    flat_valid = _flatten_valid_cols(l0["valid_cols"])
+    blacklist = l0["blacklist"]
+
+    blocked_names = (
+        {str(k).lower() for k in blacklist.keys()}
+        if isinstance(blacklist, dict)
+        else {str(x).lower() for x in blacklist}
+    )
+
+    required_cols = list(
+        dict.fromkeys(
+            ["cntry", "essround", "idno", "anweight", "lrscale", "happy", "ecogroupfc"]
+            + list(X_COMP_CORE)
+            + list(X_TRIV_CORE)
+            + list(Z_SYS_DEFAULT_COLS)
+        )
+    )
+
+    con = duckdb.connect(str(db_path))
+    try:
+        df_valid_meta = pd.DataFrame([
+            {"var_name": k, "sector": v.get("sector", "General"), "meta_json": json.dumps(v, ensure_ascii=False)}
+            for k, v in flat_valid.items()
+        ])
+        df_black_meta = pd.DataFrame({"var_name": sorted(blocked_names), "excluded_in_layer": "L0"})
+        df_l0_manifest = pd.DataFrame([{
+            "layer": "L0",
+            "source": "temp_json_priority",
+            "created_utc": datetime.now(timezone.utc).isoformat(),
+            "n_valid_vars": len(df_valid_meta),
+            "n_blacklisted_vars": len(df_black_meta),
+        }])
+        con.register("tmp_l0_valid", df_valid_meta)
+        con.execute("CREATE OR REPLACE TABLE l0_valid_cols AS SELECT * FROM tmp_l0_valid")
+        con.unregister("tmp_l0_valid")
+        con.register("tmp_l0_black", df_black_meta)
+        con.execute("CREATE OR REPLACE TABLE l0_blacklist AS SELECT * FROM tmp_l0_black")
+        con.unregister("tmp_l0_black")
+        con.register("tmp_l0_man", df_l0_manifest)
+        con.execute("CREATE OR REPLACE TABLE l0_manifest AS SELECT * FROM tmp_l0_man")
+        con.unregister("tmp_l0_man")
+
+        # 2. L1: ingesta secuencial desde ./temp/ESSproject.csv filtrando essround == 11
+        tables = {r[0] for r in con.execute("SHOW TABLES").fetchall()}
+        if "l1_ess11_clean" not in tables:
+            if not raw_csv_path.exists():
+                raise FileNotFoundError(f"Missing raw CSV in ./temp: {raw_csv_path}")
+            safe_csv = str(raw_csv_path).replace("'", "''")
+            desc_df = con.execute(f"DESCRIBE SELECT * FROM read_csv_auto('{safe_csv}', sample_size=2000)").df()
+            phys_cols = list(desc_df["column_name"]) if "column_name" in desc_df.columns else []
+            phys_map = {c.lower(): c for c in phys_cols}
+
+            select_exprs: list[str] = []
+            emitted_lower: set[str] = set()
+
+            for var_name, meta in flat_valid.items():
+                v_low = var_name.lower()
+                if v_low in emitted_lower:
+                    continue
+                if v_low in blocked_names and v_low not in {r.lower() for r in required_cols}:
+                    continue
+                coal_candidates = [c for c in meta.get("coalesce_from", []) if str(c).lower() in phys_map]
+                if len(coal_candidates) >= 2:
+                    coal_sql = ", ".join(f'TRY_CAST("{phys_map[str(c).lower()]}" AS DOUBLE)' for c in coal_candidates)
+                    select_exprs.append(f'COALESCE({coal_sql}) AS "{var_name}"')
+                    emitted_lower.add(v_low)
+                elif v_low in phys_map:
+                    orig = phys_map[v_low]
+                    select_exprs.append(f'"{orig}" AS "{var_name}"' if orig != var_name else f'"{orig}"')
+                    emitted_lower.add(v_low)
+
+            for req in required_cols:
+                r_low = req.lower()
+                if r_low not in emitted_lower and r_low in phys_map:
+                    orig = phys_map[r_low]
+                    select_exprs.append(f'"{orig}" AS "{req}"' if orig != req else f'"{orig}"')
+                    emitted_lower.add(r_low)
+
+            proj_sql = ", ".join(select_exprs) if select_exprs else "*"
+            where_sql = ' WHERE TRY_CAST("essround" AS INTEGER) = 11' if "essround" in phys_map else ""
+            con.execute(
+                f"CREATE OR REPLACE TABLE l1_ess11_clean AS "
+                f"SELECT {proj_sql} FROM read_csv_auto('{safe_csv}', ignore_errors=true){where_sql}"
+            )
+
+        # 3. L2 -> L3: prioriza region.json y eco.json en ./temp si existen
+        l2_dicts = load_l2_dictionaries(temp_dir)
+        reg_dict = dict(l2_dicts["region"])
+        eco_dict = dict(l2_dicts["eco"])
+        cntries = [
+            r[0]
+            for r in con.execute(
+                "SELECT DISTINCT UPPER(TRIM(CAST(cntry AS VARCHAR))) FROM l1_ess11_clean WHERE cntry IS NOT NULL ORDER BY 1"
+            ).fetchall()
+        ]
+        eco_rows = []
+        for idx, iso2 in enumerate(cntries):
+            default_name, default_reg, default_mfc = MACRO_REGION_MAP.get(iso2, (iso2, "western", 1))
+            r_meta = reg_dict.get(iso2, {})
+            e_meta = eco_dict.get(iso2, {})
+            mfc = int(r_meta.get("macro_region_fc", default_mfc))
+            cnt_fc = int(r_meta.get("cnt_fc", mfc * 100 + idx))
+            mreg = str(r_meta.get("macro_region", default_reg))
+            cname = str(r_meta.get("country_name", e_meta.get("country_name", default_name)))
+            reg_dict[iso2] = {
+                "country_name": cname,
+                "macro_region": mreg,
+                "macro_region_fc": mfc,
+                "cnt_fc": cnt_fc,
+            }
+            eco_rows.append({
+                "cntry": iso2,
+                "country_name": cname,
+                "macro_region": mreg,
+                "macro_region_fc": mfc,
+                "cnt_fc": cnt_fc,
+                "gdcapita": e_meta.get("gdcapita", 100.0),
+                "ginicoef": e_meta.get("ginicoef", 30.0),
+                "govdebt_annual": e_meta.get("govdebt_annual", 60.0),
+                "inflation": e_meta.get("inflation", 3.0),
+                "unemploy_annual": e_meta.get("unemploy_annual", 6.0),
+            })
+
+        df_eco = patch_and_harmonize_eco(pd.DataFrame(eco_rows))
+        df_l3_macro = assign_balanced_economic_tiers(df_eco)
+        (temp_dir / "region.json").write_text(json.dumps(reg_dict, indent=2, ensure_ascii=False), encoding="utf-8")
+        eco_out = df_l3_macro.set_index("cntry").to_dict(orient="index")
+        (temp_dir / "eco.json").write_text(json.dumps(eco_out, indent=2, ensure_ascii=False), encoding="utf-8")
+        sync_eco_json_tiers(temp_dir / "eco.json", df_l3_macro)
+
+        con.register("tmp_l3_macro", df_l3_macro)
+        con.execute("CREATE OR REPLACE TABLE l3_macro_economics AS SELECT * FROM tmp_l3_macro")
+        con.unregister("tmp_l3_macro")
+
+        # 4. L3 -> L7: materializa tablas base si aun no existen en ess11.duckdb
+        tables = {r[0] for r in con.execute("SHOW TABLES").fetchall()}
+        if "l3_ess11_enriched" not in tables:
+            con.execute(
+                "CREATE OR REPLACE TABLE l3_ess11_enriched AS "
+                "SELECT l1.*, m.macro_region, m.macro_region_fc, m.cnt_fc, m.ecogroup, m.ecogroupfc "
+                "FROM l1_ess11_clean l1 "
+                "LEFT JOIN l3_macro_economics m ON UPPER(TRIM(CAST(l1.cntry AS VARCHAR))) = m.cntry"
+            )
+        if "l5_ess11_locked" not in tables:
+            con.execute("CREATE OR REPLACE TABLE l5_ess11_locked AS SELECT * FROM l3_ess11_enriched")
+        if "l7_ess11_audited" not in tables:
+            con.execute("CREATE OR REPLACE TABLE l7_ess11_audited AS SELECT * FROM l5_ess11_locked")
+    finally:
+        con.close()
+
+    # 5. L8 -> L10: ejecuta secuencialmente Step 4 y Step 5
+    res_l8 = run_step4_semantic_fe_l8(
+        db_path=db_path,
+        models_dir=models_dir,
+        var_dict_path=var_dict_path,
+        n_splits=n_splits,
+        random_state=random_state,
+    )
+    res_l9_l10 = run_step5_modeling_and_audit_l9_l10(
+        db_path=db_path,
+        models_dir=models_dir,
+        var_dict_path=var_dict_path,
+        random_state=random_state,
+    )
+    return {"status": "ok", "l8": res_l8, "l9_l10": res_l9_l10}
+
+
+def _rel_display(path: Path, root: Path) -> str:
+    try:
+        return path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+def _sanitize_report_paths(payload: Any, root: Path) -> Any:
+    """Recursively converts any OS-specific absolute paths inside reports to repo-relative POSIX paths."""
+    if isinstance(payload, dict):
+        return {k: _sanitize_report_paths(v, root) for k, v in payload.items()}
+    if isinstance(payload, list):
+        return [_sanitize_report_paths(v, root) for v in payload]
+    if isinstance(payload, Path):
+        return _rel_display(payload, root)
+    if isinstance(payload, str):
+        root_prefix = root.resolve().as_posix()
+        norm_val = payload.replace("\\", "/")
+        if norm_val == root_prefix:
+            return "."
+        if norm_val.startswith(root_prefix + "/"):
+            return norm_val[len(root_prefix) + 1 :]
+    return payload
+
+
+def _ensure_staging_file(temp_dir: Path, filename: str, root: Path, base_url: str = DEFAULT_STAGING_HF_BASE) -> Path:
+    dest = temp_dir / filename
+    if dest.exists() and dest.stat().st_size > 0:
+        print(f"[SKIP] Cached in {_rel_display(temp_dir, root)}/: {filename} ({dest.stat().st_size / (1024**2):.2f} MB)")
+        return dest
+
+    tmp_part = dest.with_suffix(dest.suffix + ".part")
+    url = f"{base_url}/{filename}"
+    print(f"[DL] Downloading {filename} ...")
+    req = urllib.request.Request(url, headers={"User-Agent": "ESS11-Wrapper/1.0"})
+    with urllib.request.urlopen(req, timeout=180) as resp, open(tmp_part, "wb") as out:
+        while chunk := resp.read(1024 * 1024):
+            out.write(chunk)
+    tmp_part.replace(dest)
+    print(f"[OK] Saved {_rel_display(dest, root)} ({dest.stat().st_size / (1024**2):.2f} MB)")
+    return dest
+
+
+def run_end_to_end_build(
+    cleanup_raw_csv: bool = True,
+    n_splits: int = 9,
+    random_state: int = 42,
+) -> dict[str, Any]:
+    """
+    Zero-argument, OS-agnostic MLOps orchestrator anchored via src/paths.py:
+      1) Calls paths.setup_workspace() to anchor CWD at repository ROOT_DIR.
+      2) Downloads missing staging inputs into ./temp/ from Hugging Face.
+      3) Executes sequential pipeline L0 -> L10 (run_full_pipeline).
+      4) Verifies ./temp/ess11.duckdb and ./persisted/models/l10_unified_production_bundle.joblib.
+      5) Removes heavy raw CSV & temporary staging artifacts on exit.
+    """
+    src_dir = Path(__file__).resolve().parents[1]
+    if str(src_dir) not in sys.path:
+        sys.path.insert(0, str(src_dir))
+
+    from paths import setup_workspace
+
+    ws = setup_workspace(create_missing=True)
+    root = ws["ROOT"]
+    temp_dir = ws["TABLES"]
+    models_dir = ws["PROCESSED_MODELS"]
+
+    try:
+        for fname in STAGING_ASSETS:
+            _ensure_staging_file(temp_dir, fname, root=root)
+
+        print("[RUN] Executing run_full_pipeline() ...")
+        raw_report = run_full_pipeline(project_root=root, n_splits=n_splits, random_state=random_state)
+        report = _sanitize_report_paths(raw_report, root)
+
+        db_path = temp_dir / "ess11.duckdb"
+        l10_path = models_dir / "l10_unified_production_bundle.joblib"
+        if not db_path.exists() or db_path.stat().st_size == 0:
+            raise RuntimeError(f"Cooked DuckDB missing or empty: {_rel_display(db_path, root)}")
+        if not l10_path.exists() or l10_path.stat().st_size == 0:
+            raise RuntimeError(f"L10 production bundle missing or empty: {_rel_display(l10_path, root)}")
+
+        with duckdb.connect(str(db_path), read_only=True) as con:
+            tables = sorted(r[0] for r in con.execute("SHOW TABLES").fetchall())
+
+        bundle = joblib.load(l10_path)
+        report["artifacts_check"] = {
+            "duckdb_path": _rel_display(db_path, root),
+            "duckdb_tables_count": len(tables),
+            "duckdb_tables": tables,
+            "l10_bundle_path": _rel_display(l10_path, root),
+            "l10_bundle_keys": list(bundle.keys()),
+        }
+        return report
+    finally:
+        if cleanup_raw_csv:
+            print("[CLEANUP] Removing raw CSV & temporary staging files ...")
+            for target_name in RAW_CLEANUP_TARGETS:
+                target_path = temp_dir / target_name
+                if target_path.exists():
+                    target_path.unlink()
+                    print(f"  - Removed {_rel_display(target_path, root)}")
+
+
+if __name__ == "__main__":
+    result = run_end_to_end_build()
+    print(json.dumps(result, indent=2, ensure_ascii=False))
