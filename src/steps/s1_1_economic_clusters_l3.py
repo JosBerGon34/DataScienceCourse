@@ -1,6 +1,5 @@
 # src/steps/s1_1_economic_clusters_l3.py
 from __future__ import annotations
-
 import json
 from pathlib import Path
 import duckdb

@@ -1,6 +1,6 @@
 # B) services/duck_queries.py (read_only=True queries on ess11.duckdb)
-from __future__ import annotations
 
+from __future__ import annotations
 from typing import Any
 import duckdb
 import numpy as np
