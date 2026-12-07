@@ -1,101 +1,52 @@
-## 📋 Capstone Project Execution Index: Sequential Pipeline & Layered Architecture
+# 🧭 Solution Sub-Index (`solution` for GitHub Pages `index.md`)
 
-**Notebook & Module Naming Convention:**
+> **GitHub Pages Navigation:** This file acts as the **`solution` sub-index** referenced from `index.md`, complementing [`ProjectStatement.md`](./ProjectStatement.md) (the professor's capstone problem statement) with direct anchor links to each architectural sub-block, the **`ProjectWrapper`** test/execution branch, Hugging Face artifact mirrors, and live **web deployments**.
 
-- **Macro-Phases (`Step_X.Y.ipynb` / `src/steps/sX_Y.py`):** Represent sequential execution stages of the data science lifecycle. Sub-tasks increment by `+0.1` (`X.1`, `X.2`).
-    
-- **Architectural Data Layers (`L0` – `L5`):** Represent cumulative information tiers persisted in DuckDB/PostgreSQL and evaluated sequentially during confirmatory modeling and ablation studies.
-    
+---
 
-### 🏗️ Architectural Layer Hierarchy (`L0` – `L5`)
+## 🔗 Quick Navigation: Branches, Artifacts & Web Deployments
 
-The dataset is constructed and audited across six cumulative layers before and during feature engineering:
+- **Professor's Problem Statement:** [`ProjectStatement.md`](./ProjectStatement.md).
+- **GitHub Repository (`main` / `Project`):** [`JosBerGon34/DataScienceCourse`](https://github.com/JosBerGon34/DataScienceCourse/tree/Project).
+- **Wrapper Execution Branch (`ProjectWrapper`):** [`tree/ProjectWrapper`](https://github.com/JosBerGon34/DataScienceCourse/tree/ProjectWrapper) — self-contained runner (`src/paths.py` + `src/steps/ess11_pipeline.py`) that stages inputs, cooks `temp/ess11.duckdb` and `.joblib` bundles, and cleans raw staging files upon completion.
+- **Hugging Face Serving Artifacts (`ESS11Project`):** [`JBG89Spain/ESS11Project`](https://huggingface.co/datasets/JBG89Spain/ESS11Project) (`models/*.joblib`, `serving/ess11_serving.duckdb`, `serving/s5_l9_confusion_matrices_by_sys_profile.png`, `docs/S6.0_SYNTHESIS.md`).
+- **Hugging Face Raw ESS Mirror (`ESSsurveys.sav`):** [`JBG89Spain/ESSsurveys.sav`](https://huggingface.co/datasets/JBG89Spain/ESSsurveys.sav) (`ESSproject.csv`, `ESSCodebook.html`, `valid_cols.json`, `blacklist.json`).
+- **Web Deployments:**
+  - **Plotly Dash Explorer:** [`https://jbgproject.plotly.app`](https://jbgproject.plotly.app) · Source: [`src/apps_dash/project`](https://github.com/JosBerGon34/DataScienceCourse/tree/Project/src/apps_dash/project).
+  - **FastAPI Profile & Funnel Service (Render):** [`src/apps_fapi/project`](https://github.com/JosBerGon34/DataScienceCourse/tree/Project/src/apps_fapi/project).
+  - **Flask REST API + React/Vite Frontend:** [`src/apps_flask/project`](https://github.com/JosBerGon34/DataScienceCourse/tree/Project/src/apps_flask/project).
 
-- **L0 — Metadata Dictionary & Semantic Schema Configuration:** Parsing of the ESS11 HTML/XML Codebook into structured JSON/SQL dictionaries (`valid_cols.json` and `blacklist.json`), cataloging scale ranges, valid boundary values (`0` and `10`), routing codes (`6/66/666`), non-response codes (`7/77`, `8/88`, `9/99`), and `COALESCE` rules for harmonized variables.
-    
-- **L1 — DuckDB Feature Projection & Micro-Sanitization Rules:** Pushdown column projection in DuckDB (`WHERE essround = 11`), exclusion of country-specific/legacy items, pre-cleaning calculation of row-level evasion signals (`audit_evasion_ratio`, `audit_midpoint_rate`), recoding of pure non-response codes to `NULL` (preserving structural `6/66` routing codes for exploratory profiling), `COALESCE` consolidation, and dynamic pruning of columns exceeding the `35%` real-null threshold.
-    
-- **L2 — European Macro-Regional Geopolitical Layer:** Integration of standardized European macro-regional mappings (`Northern`, `Western`, `Southern`, `Eastern`) with categorical labels and factorized keys (`region_fc`), ensuring balanced regional representation (minimum viable countries per macro-region) without leaking exact country identifiers (`cntry` kept strictly as a random grouping factor).
-    
-- **L3 — Macroeconomic API Ingestion & Tri-Tier Clustering (`Poor`, `Mid`, `Rich`):** Automated ingestion of external macroeconomic indicators (GDP per capita, inflation, unemployment, government debt) via World Bank / Eurostat REST APIs, directional polarity alignment (inverting inflation, unemployment, and debt so higher values reflect stronger macro performance), and unsupervised/anchored K-Means segmentation into three structural economic tiers (`ecocluster_fc`: `0 = Poor/Emerging`, `1 = Mid/EU-Average`, `2 = Rich/Core`).
-    
-- **L4 — Strategic Feature Grouping, Collinearity Pruning & Signal Classification (`_comp` vs. `_triv`):**
-    
-    - **L4.1 — Semantic Block Aggregation & Collinearity Filtering:** Grouping variables into theoretical domains (Institutional Trust, Political Efficacy, Schwartz Human Values, Biographical Experience) and pruning redundant intra-block collinearity ($\rho > 0.85$) and zero-signal noise via `SelectKBest` / Spearman $\rho$.
-        
-    - **L4.2 — Authenticity & Refuge/Ceiling Disambiguation (`_comp` vs. `_triv`):** Exploiting biographical experience variables and their baseline IQR refuge rates (`exp_refuge_rate`, inverse IQR rarity weights, and intra-block disparity `_gr`) to separate genuine attitudinal stances from defensive midpoint refuge (`lrscale == 5`) and artificial ceiling inflation (`happy` / `stflife` at `7–8`). Variables are tagged according to their empirical role and signal integrity:
-        
-        - **`_comp` (Complementary / Composite Signal):** High-signal predictors, semantic block indices, and dissonance/authenticity detectors that actively disambiguate fake neutrals and ceiling bias.
-            
-        - **`_triv` (Inocuous / Baseline Control):** Low-collinearity contextual, demographic, or structural routing controls (`has_partner`, `is_employed`) retained as neutral baseline covariates without distorting the primary attitudinal space.
-            
-- **L5 — Multi-Layered Hypothesis Declaration ($H_0$ vs. $H_1$) & Ablation Sub-Layers:** Formal specification of the nested confirmatory testing hierarchy evaluated under country-grouped cross-validation (`GroupKFold` by `cntry`):
-    
-    - **L5.0 ($H_0$ — Null Baseline):** Target variance is explained solely by baseline micro-covariates (`_triv`) and random country-level intercepts, assuming all midpoint (`5`) and high-wellbeing (`7–8`) responses represent genuine, homogeneous preferences.
-        
-    - **L5.1 ($H_1a$ — Macro-Regional Context Layer):** Evaluates the incremental predictive and structural effect of European macro-regions (`L2`) over $H_0$.
-        
-    - **L5.2 ($H_1b$ — Macroeconomic Tier Layer):** Evaluates the incremental effect of economic clusters (`Poor` / `Mid` / `Rich`, `L3`) and macro-polarity alignment on shifting baseline attitudinal distributions.
-        
-    - **L5.3 ($H_1c$ — Composite Semantic & Authenticity Layer):** Evaluates the full multi-layer hypothesis incorporating `_comp` feature groups, biographical friction indices, and fake-neutral / ceiling disambiguation features (`L4`), testing whether isolating defensive response styles significantly improves out-of-sample generalization (Wilcoxon signed-rank test, $p < 0.05$).
-        
+---
 
-### 🚀 Sequential Execution Steps (`Step 0` – `Step 7`)
+## 🏗️ Sub-Block 1: Architectural Data Layers (`L0` – `L10`)
 
-#### **STEP 0 (Notebooks `0.0` – `0.1` | `src/steps/s0_*.py`): Dictionary Architecture & DuckDB Ingestion (`L0` – `L1`)**
+- [**`L0` — Metadata Dictionary & Semantic Schema**](#l0-metadata-dictionary--semantic-schema): Parses ESS11 codebook rules into `valid_cols.json` and `blacklist.json`, scale bounds (`0–10`), routing (`6/66`), non-response (`7/8/9`), and `COALESCE` rules.
+- [**`L1` — DuckDB Pushdown & Initial Sanitization**](#l1-duckdb-pushdown--initial-sanitization): Filters `essround == 11`, computes pre-cleaning evasion/midpoint diagnostics, recodes `7/8/9` to `NULL`, preserves `6/66` for routing analysis, applies `COALESCE`, and prunes high-null columns.
+- [**`L2` — European Macro-Regional Layer**](#l2-european-macro-regional-layer): Maps countries to European macro-regions (`Northern`, `Western`, `Southern`, `Eastern`) while keeping `cntry` strictly as a grouping factor.
+- [**`L3` — Macroeconomic API Ingestion & Tri-Tier Clustering**](#l3-macroeconomic-api-ingestion--tri-tier-clustering): Aligns macroeconomic indicator polarities, scales with `RobustScaler`, and segments countries into economic tiers (`Poor`, `Mid`, `Rich` / `ecogroupfc`).
+- [**`L4` – `L8` — Semantic Taxonomy (`_comp` vs. `_triv`), Disparity & Archetype SVC**](#l4--l8-semantic-taxonomy-_comp-vs-_triv-disparity--archetype-svc): Separates `_comp` and `_triv` variables, engineers block aggregations and fake-neutral/ceiling indicators, fits `ArchetypeSystemicSVC` on `Z_sys` (`11` variables), and builds time-series/SARIMAX artifacts.
+- [**`L9` – `L10` — Leak-Free GroupKFold Modeling, Audits & Production Bundle**](#l9--l10-leak-free-groupkfold-modeling-audits--production-bundle): Trains and prunes the `XGBoost_MultiSoftprob` winner under 9-fold `StratifiedGroupKFold` by `cntry`, validates `GR-01`–`GR-08` and Wilcoxon tests, and exports `l10_unified_production_bundle.joblib`.
 
-- **0.0 — Codebook Parsing & Metadata Configuration (`L0`):** Parse the ESS11 HTML/XML Codebook into `valid_cols.json` and `blacklist.json`, defining domain sectors, scale bounds, non-response masks, and `COALESCE` pairs, and persist metadata into DuckDB/SQLite.
-    
-- **0.1 — DuckDB Pushdown Filtering & Initial Sanitization (`L1`):** Execute dynamic SQL queries over raw ESS11 data to filter round 11, compute pre-imputation evasion/midpoint audit metrics, sanitize `7/8/9` non-response codes to `NULL` (leaving `6/66` intact for exploratory routing), apply `COALESCE`, prune columns with `> 35%` real nulls, and persist the clean snapshot (`./temp/ess11_clean.duckdb` / `.parquet`).
-    
+---
 
-#### **STEP 1 (Notebooks `1.0` – `1.1` | `src/steps/s1_*.py`): Multi-Source Macro Enrichment & Clustering (`L2` – `L3`)**
+## 🚀 Sub-Block 2: Sequential Execution Steps (`Step 0` – `Step 7`)
 
-- **1.0 — Macro-Regional Mapping & External API Extraction (`L2` & `L3`):** Map surviving countries to European macro-regions (`L2`) and query World Bank / Eurostat REST APIs with defensive schema guards to retrieve macroeconomic indicators (`L3`).
-    
-- **1.1 — Polarity Alignment, Tri-Tier Economic Clustering & Relational Persistence (`L3`):** Normalize macro indicators, align directional polarity, fit `RobustScaler` + anchored K-Means (`Poor`, `Mid`, `Rich`), and persist the integrated relational schema in DuckDB/PostgreSQL.
-    
+| Sub-Block                                                               | Modules / Notebooks                                                                                    | Scope & Output                                                                        | Links                                                                                                   |
+| :---------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------ |
+| **[Step 0](#step-0-dictionary--duckdb-ingestion-l0l1)**                 | `0.0`–`0.1` · `src/s0_screening.py` / `src/steps/s0_ingestion_l0_l1.py`                                | Codebook contract (`L0`) & DuckDB sanitization (`L1`).                                | [ProjectStatement §2](./ProjectStatement.md#2-pipeline-architecture--engineering-requirements-l0--l10). |
+| **[Step 1](#step-1-macro-enrichment--clustering-l2l3)**                 | `1.0`–`1.1` · `src/s1_ingestion.py` / `src/steps/s1_0_macrodata_l2.py`, `s1_1_economic_clusters_l3.py` | Macro-regions (`L2`) & tri-tier economic clustering (`L3`               | [ProjectStatement §2](./ProjectStatement.md#2-pipeline-architecture--engineering-requirements-l0--l10). |
+| **[Step 2](#step-2-screening-_comp-_triv--h0h1-design-l4l5)**           | `2.0`–`2.1` · `src/s2_cleaning.py` / `src/steps/s2_taxonomy_l4_l5.py`                                  | Collinearity/rank screening, `_comp` vs. `_triv`, and `H0`/`H1` lock.                 | [ProjectStatement §1–2](./ProjectStatement.md#1-problem-statement--multi-layered-hypothesis-framework). |
+| **[Step 3](#step-3-multi-level-eda-imputation--time-series-l6l7)**      | `3.0`–`3.2` · `src/s3_eda.py` / `src/steps/s3_imputation_and_ts_l6_l7.py`                              | Cross-level EDA, `FoldSafeHotDeckImputer`, `audit_flag`, & time series.               | [ESS11Project HF](https://huggingface.co/datasets/JBG89Spain/ESS11Project).                             |
+| **[Step 4](#step-4-semantic-fe--archetype-svc-l8)**                     | `4.0`–`4.1` · `src/s4_features.py` / `src/steps/s4_semantic_fe_l8.py`                                  | Block aggregates, fake-neutral/ceiling features, & `ArchetypeSystemicSVC`.            | [ESS11Project HF](https://huggingface.co/datasets/JBG89Spain/ESS11Project).                             |
+| **[Step 5](#step-5-confirmatory-modeling-audits--serialization-l9l10)** | `5.0`–`5.1` · `src/s5_modeling.py` / `src/steps/s5_modeling_and_audit_l9_l10.py`                       | 9-fold country-grouped modeling, Wilcoxon & `GR-01`–`GR-08` audits, `.joblib` bundle. | [ProjectStatement §2](./ProjectStatement.md#2-pipeline-architecture--engineering-requirements-l0--l10). |
+| **[Step 6](#step-6-synthesis--automated-wrapper-execution)**            | `6.0`–`6.1` · `src/steps/ess11_pipeline.py` (`ProjectWrapper`)                                         | End-to-end automated wrapper execution, synthesis & staging cleanup.                  | [`ProjectWrapper` Branch](https://github.com/JosBerGon34/DataScienceCourse/tree/ProjectWrapper).        |
+| **[Step 7](#step-7-decoupled-web-deployments-dash-flask--fastapi)**     | `src/apps_dash`, `src/apps_flask`, `src/apps_fapi`                                                     | Interactive Dash app, Flask REST + React/Vite UI, & FastAPI funnel service.           | [Live Dash App](https://jbgproject.plotly.app.                                                          |
 
-#### **STEP 2 (Notebooks `2.0` – `2.1` | `src/steps/s2_*.py`): Exploratory Screening, Signal Classification & Hypothesis Design (`L4` – `L5`)**
+---
 
-- **2.0 — Exploratory Profiling & Collinearity/Signal Screening (`L4.1`):** Perform distribution profiling (skewness, kurtosis, IQR refuge mass), handle structural `6/66` routing flags, filter intra-block collinearity, and execute univariate/rank screening (`Spearman` $\rho$, `SelectKBest`) excluding `cntry` to prevent geographic leakage.
-    
-- **2.1 — `_comp` / `_triv` Taxonomy & Multi-Layered $H_0$ / $H_1$ Formulation (`L4.2` & `L5`):** Classify surviving variables into `_comp` and `_triv` roles, define empirical rules for fake-neutral and ceiling detection via biographical experience variables, and formally lock in hypotheses `L5.0` ($H_0$) through `L5.3` ($H_1c$).
-    
+## 🧪 Sub-Block 3: `ProjectWrapper` Branch & Web Deployment Links
 
-> **Methodological Note:** Steps `0` through `2` constitute the **inductive exploratory phase** (Tukey, 1977; Kerr, 1998). Once `L5` is locked at the end of `Step 2.1`, Steps `3` through `5` proceed strictly as a **deductive confirmatory pipeline** under leak-free country-grouped cross-validation.
-
-#### **STEP 3 (Notebooks `3.0` – `3.1` | `src/steps/s3_*.py`): Multi-Level EDA & Imputation Integrity**
-
-- **3.0 — Cross-Level Visual & Statistical EDA:** Analyze target and predictor distributions across macro-regions (`L2`), economic tiers (`L3`), and `_comp` / `_triv` groups (`L4`), applying temporary macro-balancing exclusively for unbiased visualization.
-    
-- **3.1 — Fold-Safe Imputation & Bitmask Audit Trail:** Implement country-stratified hot-deck / MICE imputation for residual missingness and structural encoding of `6/66` routing codes, tracking all row-level transformations via cumulative `audit_flag` bitmasking and serializing statistical profiles via `joblib`.
-- **3.2 — Optional 3.2: Elaborate a time series for EDA visualization.
-    
-
-#### **STEP 4 (Notebooks `4.0` – `4.1` | `src/steps/s4_*.py`): Non-Linear Feature Engineering (`_comp` & `_triv` Pipeline)**
-
-- **4.0 — Semantic Block & Intra-Subject Disparity Engineering:** Compute block-level continuous aggregates (`_mean`), ordinal thresholds (`_ord`), and intra-block disparity (`_gr`) strictly inside training folds.
-    
-- **4.1 — Fake-Neutral & Ceiling Disambiguation Features:** Materialize inverse IQR rarity weights (`exp_refuge_rate`), clean biographical friction indices, `neutral_shield_score`, and `happy_ceiling_dissonance`, encapsulating the entire deterministic transformation logic inside the `Wrapper + Pipeline`.
-    
-
-#### **STEP 5 (Notebooks `5.0` – `5.1` | `src/steps/s5_*.py`): Confirmatory Modeling, Layer Ablation & Serialization**
-
-- **5.0 — Nested Hypothesis Testing (`L5.0`–`L5.3`) & Multi-Paradigm Benchmarking:** Train order-aware (`OrderedModel` / `LogisticAT`), gradient-boosted (`LightGBM` / `XGBoost`), and Bayesian benchmark models across the nested `L5` sub-layers using `GroupKFold` grouped by `cntry`.
-    
-- **5.1 — Golden Rules Audit & Full Pipeline Serialization:** Verify zero data leakage across folds, run Wilcoxon significance tests across `L5` sub-layers, and serialize the unified `Wrapper + Pipeline`, feature dictionaries, and pre-computed EDA metrics via `joblib`.
-    
-
-#### **STEP 6 (Notebooks `6.0` – `6.1` & CLI Orchestration): Synthesis & End-to-End Automated Execution**
-
-- **6.0 — Executive & Technical Synthesis:** Evaluate empirical evidence against $H_0$ and $H_1a$–$H_1c$, documenting predictive ceilings, fake-neutral reclassification gains, and cross-regional trade-offs.
-    
-- **6.1 — Automated `Wrapper + Pipeline` & Ablation Execution:** Execute the full pipeline end-to-end via CLI (`run-pipeline` / `build-db`), verifying deterministic reproduction of all databases, `audit_flag` logs, ablation tables, and `.joblib` artifacts.
-    
-
-#### **STEP 7 (Application Module `src/apps_*` & Notebook `7.0`): Decoupled Web Application & API Serving**
-
-- **7.0 — Full-Stack Serving Framework (`Flask` / `FastAPI` / `Dash`):** Build a decoupled web application rendering interactive multi-layer EDA dashboards and real-time prediction endpoints driven by user-inputted predictors.
-    
-- **7.1 — Isolated Sandbox Deployment & Memory Optimization:** Package lightweight deployment profiles (`web_dash`, `web_flask`, `web_fapi`) backed by serialized `joblib` artifacts to guarantee schema validation by feature name, minimal memory footprint, and fast cold-start latency.
+- **Automated Wrapper (`ProjectWrapper`):** Run `PYTHONPATH=src python src/steps/ess11_pipeline.py` from the repository root (`src/paths.py` anchors paths, downloads missing `ESSsurveys.sav` inputs into `./temp/` if needed, builds `temp/ess11.duckdb` and `persisted/models/*.joblib`, and removes heavy raw staging files afterward).
+- **Plotly Dash (`src/apps_dash/project`):** Multi-tab explorer (`0. Introduction`, `1. Audit & Confusion Matrix`, `2. Univariate Profiling`, `3. Multivariate EDA`, `4. Time Series & SARIMAX`, `5. Simulator`) resolving artifacts from Hugging Face (`JBG89Spain/ESS11Project`) with local caching.
+- **Flask + React/Vite (`src/apps_flask/project`):** Backend REST API (`/api/health`, `/api/page0/overview`, `/api/page1/audit`, `/api/page2/*`, `/api/page3/multivariate`, `/api/page4/*`, `/api/page5/predict`) paired with the frontend views.
+- **FastAPI Service (`src/apps_fapi/project`):** Containerized service (`Dockerfile`, `app/main.py`, `app/schemas.py`, `app/funnel.py`, `app/catalogs.py`, `app/notifier.py`) deployed on Render for profile & funnel evaluation.
